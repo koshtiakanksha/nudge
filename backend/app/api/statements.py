@@ -1,8 +1,8 @@
 import json
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -204,10 +204,37 @@ async def _all_user_transactions(db: AsyncSession, user_id) -> list[Transaction]
     return result.scalars().all()
 
 
+def _filter_by_period(txns: list, year: int | None, month: int | None) -> list:
+    """Was: every /spending/* endpoint always operated over a user's
+    entire transaction history with no way to look at a specific month
+    or year -- the analysis dashboard could only ever show "all time".
+    month without year is treated as "that month, most recent year with
+    data" is NOT supported here (ambiguous) -- month requires year."""
+    if year is None:
+        return txns
+    filtered = [t for t in txns if t.date.year == year]
+    if month is not None:
+        filtered = [t for t in filtered if t.date.month == month]
+    return filtered
+
+
 @router.get("/spending/summary", response_model=SpendingSummaryOut)
-async def spending_summary(current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    txns = await _all_user_transactions(db, current.id)
+async def spending_summary(
+    year: int | None = Query(None),
+    month: int | None = Query(None),
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    all_txns = await _all_user_transactions(db, current.id)
+    txns = _filter_by_period(all_txns, year, month)
     summary = analyzer["summarize_transactions"](txns)
+    if year is not None:
+        # Was: computed month-over-month predictions unconditionally --
+        # meaningless when the user has already filtered down to one
+        # specific period; only makes sense for the unfiltered, all-time
+        # view where there's a "next month" to predict.
+        summary["prediction_message"] = "Predictions are only shown for the all-time view -- clear the period filter to see them."
+        return summary
     trends = analyzer["monthly_trends"](txns)
     if summary["months_of_history"] < 2:
         summary["prediction_message"] = "Not enough history yet. Link a bank account or upload statements covering at least 2-3 months for better predictions."
@@ -222,18 +249,88 @@ async def spending_summary(current: CurrentUser = Depends(get_current_user), db:
 
 
 @router.get("/spending/categories")
-async def spending_categories(current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    return analyzer["category_totals"](await _all_user_transactions(db, current.id))
+async def spending_categories(
+    year: int | None = Query(None),
+    month: int | None = Query(None),
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    txns = _filter_by_period(await _all_user_transactions(db, current.id), year, month)
+    return analyzer["category_totals"](txns)
 
 
 @router.get("/spending/merchants")
-async def spending_merchants(current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    return analyzer["merchant_totals"](await _all_user_transactions(db, current.id))
+async def spending_merchants(
+    year: int | None = Query(None),
+    month: int | None = Query(None),
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    txns = _filter_by_period(await _all_user_transactions(db, current.id), year, month)
+    return analyzer["merchant_totals"](txns)
 
 
 @router.get("/spending/trends")
-async def spending_trends(current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    return analyzer["monthly_trends"](await _all_user_transactions(db, current.id))
+async def spending_trends(
+    year: int | None = Query(None),
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    # month is deliberately not accepted here -- trends is already a
+    # monthly time series, so "month" would collapse it to one point.
+    txns = _filter_by_period(await _all_user_transactions(db, current.id), year, None)
+    return analyzer["monthly_trends"](txns)
+
+
+@router.get("/spending/available-periods")
+async def spending_available_periods(current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Distinct (year, month) pairs the user actually has transactions
+    for, so the frontend filter only ever offers periods with real
+    data instead of a fixed dropdown that might be entirely empty."""
+    txns = await _all_user_transactions(db, current.id)
+    periods = sorted({(t.date.year, t.date.month) for t in txns}, reverse=True)
+    return [{"year": y, "month": m} for y, m in periods]
+
+
+@router.get("/spending/budget-comparison")
+async def budget_comparison(
+    year: int | None = Query(None),
+    month: int | None = Query(None),
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Actual spend vs. what was budgeted, per category, for a given
+    month (defaults to the current month). Reuses category_totals for
+    actuals and reads the persisted Budget row for allocations -- no
+    new allocation logic, just pairing two things that already exist
+    but were never shown side by side.
+    """
+    target = date(year, month, 1) if year and month else date.today().replace(day=1)
+    month_start = target.replace(day=1)
+    next_month = (month_start.replace(day=28) + timedelta(days=4)).replace(day=1)
+
+    txns = await _all_user_transactions(db, current.id)
+    period_txns = [t for t in txns if month_start <= t.date < next_month]
+    actuals = {row["category"]: row["amount"] for row in analyzer["category_totals"](period_txns)}
+
+    budget_result = await db.execute(select(Budget).where(Budget.user_id == current.id, Budget.month == month_start))
+    budget = budget_result.scalar_one_or_none()
+    allocated = {cat: alloc.get("allocated", 0) for cat, alloc in (budget.allocations or {}).items()} if budget else {}
+
+    categories = sorted(set(actuals.keys()) | set(allocated.keys()))
+    return {
+        "month": month_start,
+        "has_budget": budget is not None,
+        "categories": [
+            {
+                "category": cat,
+                "allocated": round(allocated.get(cat, 0), 2),
+                "actual": round(actuals.get(cat, 0), 2),
+            }
+            for cat in categories
+        ],
+    }
 
 
 @router.get("/insights")

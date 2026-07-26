@@ -8,6 +8,13 @@ class ApiError extends Error {
   }
 }
 
+function periodQuery(period?: { year?: number; month?: number }): string {
+  if (!period || period.year === undefined) return "";
+  const params = new URLSearchParams({ year: String(period.year) });
+  if (period.month !== undefined) params.set("month", String(period.month));
+  return `?${params.toString()}`;
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = typeof window !== "undefined" ? localStorage.getItem("nudge_token") : null;
   const isForm = typeof FormData !== "undefined" && options.body instanceof FormData;
@@ -108,10 +115,17 @@ export const api = {
   listStatementTransactions: (id: string) =>
     request<import("@/types/api").StatementTransaction[]>(`/statements/${id}/transactions`),
   saveReviewedStatements: () => request<{ reviewed_statements: number }>("/statements/review/save", { method: "POST" }),
-  getSpendingSummary: () => request<import("@/types/api").SpendingSummary>("/spending/summary"),
-  getSpendingCategories: () => request<import("@/types/api").CategorySpend[]>("/spending/categories"),
-  getSpendingMerchants: () => request<import("@/types/api").MerchantSpend[]>("/spending/merchants"),
-  getSpendingTrends: () => request<import("@/types/api").SpendingTrend[]>("/spending/trends"),
+  getSpendingSummary: (period?: { year?: number; month?: number }) =>
+    request<import("@/types/api").SpendingSummary>(`/spending/summary${periodQuery(period)}`),
+  getSpendingCategories: (period?: { year?: number; month?: number }) =>
+    request<import("@/types/api").CategorySpend[]>(`/spending/categories${periodQuery(period)}`),
+  getSpendingMerchants: (period?: { year?: number; month?: number }) =>
+    request<import("@/types/api").MerchantSpend[]>(`/spending/merchants${periodQuery(period)}`),
+  getSpendingTrends: (period?: { year?: number }) =>
+    request<import("@/types/api").SpendingTrend[]>(`/spending/trends${periodQuery(period)}`),
+  getAvailablePeriods: () => request<import("@/types/api").AvailablePeriod[]>("/spending/available-periods"),
+  getBudgetComparison: (period?: { year?: number; month?: number }) =>
+    request<import("@/types/api").BudgetComparison>(`/spending/budget-comparison${periodQuery(period)}`),
   getInsights: () => request<import("@/types/api").Insight[]>("/insights"),
   getStatementAnomalies: () => request<import("@/types/api").StatementAnomaly[]>("/statement-anomalies"),
   updateStatementAnomaly: (id: string, userStatus: string) =>
@@ -154,6 +168,11 @@ export const api = {
     request<import("@/types/api").Budget>("/budgets/adjust", {
       method: "POST",
       body: JSON.stringify({ category, new_allocated: newAllocated }),
+    }),
+  regenerateBudget: (category: string, newAmount: number) =>
+    request<import("@/types/api").Budget>("/budgets/regenerate", {
+      method: "POST",
+      body: JSON.stringify({ category, new_amount: newAmount }),
     }),
 
   // Forecast & Dashboard

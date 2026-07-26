@@ -11,13 +11,14 @@ from app.models.budget import Budget
 from app.models.budget_category import BudgetCategory
 from app.models.transaction import Transaction
 from app.models.user import User
-from app.schemas.budget import BudgetAdjustRequest, BudgetGenerateRequest, BudgetOut, BudgetSaveRequest
+from app.schemas.budget import BudgetAdjustRequest, BudgetGenerateRequest, BudgetOut, BudgetRegenerateRequest, BudgetSaveRequest
 from app.services.budget_engine import diff_allocations
 from app.services.affordability_service import resolve_monthly_income
 from app.services.category_profile_service import build_category_profiles
 from app.services.category_role_service import roles_for_categories
 from app.services.claude_service import claude_service
 from app.services.income_service import detect_income
+from app.services.scenario_simulation_service import simulate_category_change
 
 router = APIRouter(prefix="/budgets", tags=["budgets"])
 
@@ -317,6 +318,65 @@ async def adjust_budget(
     budget.allocations = allocations
     budget.total_allocated = sum(v["allocated"] for v in allocations.values())
     budget.generated_by_ai = False  # user override
+
+    await db.commit()
+    await db.refresh(budget)
+    await _with_current_spend(db, budget)
+    return await _to_budget_out(db, budget)
+
+
+@router.post("/regenerate", response_model=BudgetOut)
+async def regenerate_budget(
+    payload: BudgetRegenerateRequest,
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Was: the only way to change one category after generation was
+    /adjust, which just overwrites that one number and recomputes the
+    total -- every other category keeps its old amount even though the
+    edited one now claims a different share of the budget, and the new
+    total is never checked against actual spendable income at all.
+
+    This reflows every other category around the change instead, using
+    the same role-priority engine (compute_budget_allocation_v2) that
+    generation already uses -- reuses simulate_category_change from the
+    scenario simulation service (same "what if this category changes"
+    logic, just persisted here instead of only previewed).
+    """
+    month = _month_start(date.today())
+    result = await db.execute(select(Budget).where(Budget.user_id == current.id, Budget.month == month))
+    budget = result.scalar_one_or_none()
+    if budget is None:
+        raise HTTPException(status_code=404, detail="No budget found for this month")
+
+    user_result = await db.execute(select(User).where(User.id == current.id))
+    user = user_result.scalar_one_or_none()
+    income_estimate, _ = await _income_estimate_for(db, current.id, user)
+    if income_estimate is None:
+        raise HTTPException(status_code=400, detail="Could not determine income to regenerate against")
+
+    spending_by_category = await _category_baselines(db, current.id)
+    category_roles = await _category_roles_for(db, current.id, spending_by_category)
+
+    scenario = simulate_category_change(income_estimate, spending_by_category, category_roles, payload.category, payload.new_amount)
+
+    new_allocations = {
+        cat: {"allocated": alloc["allocated"], "spent": 0, "is_non_neg": alloc["is_non_neg"]}
+        for cat, alloc in scenario.after_allocations.items()
+    }
+    # Categories with no transaction history (e.g. a custom category
+    # just added) never make it into _category_baselines, so they
+    # wouldn't appear in scenario.after_allocations either -- without
+    # this, they'd silently vanish from the budget instead of just
+    # staying at $0.
+    for cat, alloc in _normalize_allocations(budget.allocations).items():
+        new_allocations.setdefault(cat, {"allocated": 0, "spent": 0, "is_non_neg": alloc.get("is_non_neg", False)})
+    budget.allocations = new_allocations
+    budget.total_allocated = sum(v["allocated"] for v in new_allocations.values())
+    budget.ai_reasoning = scenario.summary
+    budget.generated_by_ai = True
+    budget.engine_version = "budget-engine-v2"
 
     await db.commit()
     await db.refresh(budget)

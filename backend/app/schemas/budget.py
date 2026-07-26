@@ -54,6 +54,14 @@ class BudgetAdjustRequest(BaseModel):
     new_allocated: float
 
 
+class BudgetRegenerateRequest(BaseModel):
+    """Like BudgetAdjustRequest, but reflows every other category
+    around the change instead of only overwriting the one number --
+    see budgets.py's /budgets/regenerate."""
+    category: str
+    new_amount: float
+
+
 class BudgetSaveRequest(BaseModel):
     month: date | None = None
     monthly_income: float | None = None

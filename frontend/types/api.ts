@@ -322,6 +322,23 @@ export interface SpendingTrend {
   spending: number;
 }
 
+export interface AvailablePeriod {
+  year: number;
+  month: number;
+}
+
+export interface BudgetComparisonRow {
+  category: string;
+  allocated: number;
+  actual: number;
+}
+
+export interface BudgetComparison {
+  month: string;
+  has_budget: boolean;
+  categories: BudgetComparisonRow[];
+}
+
 export interface Insight {
   title: string;
   detail: string;

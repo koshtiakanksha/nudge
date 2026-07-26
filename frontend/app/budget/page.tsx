@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Pencil, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { Budget, BudgetCategory, BudgetCategoryRecord } from "@/types/api";
 import { formatCurrency, cn } from "@/lib/format";
@@ -61,6 +61,8 @@ export default function BudgetPage() {
   const [error, setError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState<string | null>(null);
+  const [regeneratingCategory, setRegeneratingCategory] = useState<string | null>(null);
+  const [regenerateError, setRegenerateError] = useState<string | null>(null);
 
   useEffect(() => {
     Promise.all([api.getCurrentBudget().catch(() => null), api.listBudgetCategories().catch(() => [])])
@@ -187,6 +189,25 @@ export default function BudgetPage() {
       );
     } finally {
       setGenerating(false);
+    }
+  };
+
+  // Was: adjustBudget() only ever overwrote the one category's number
+  // -- every other category kept its old amount, and the new total was
+  // never checked against actual spendable income. This calls
+  // /budgets/regenerate instead, which reflows everything else around
+  // the change using the same engine budget generation already uses.
+  const regenerateWithChange = async (category: string, newAmount: number) => {
+    setRegeneratingCategory(category);
+    setRegenerateError(null);
+    try {
+      const result = await api.regenerateBudget(category, newAmount);
+      setBudget(result);
+      setCategories(categoriesFromBudget(result));
+    } catch (e) {
+      setRegenerateError(e instanceof Error ? e.message : "Could not regenerate the budget around that change.");
+    } finally {
+      setRegeneratingCategory(null);
     }
   };
 
@@ -323,12 +344,13 @@ export default function BudgetPage() {
                   <div className="p-4 border-b border-line/60 flex items-center justify-between gap-3">
                     <div>
                       <CardLabel>Review categories</CardLabel>
-                      <p className="text-xs text-slate">Rename, remove, add, set to $0, disable, or mark categories by purpose.</p>
+                      <p className="text-xs text-slate">Rename, remove, add, set to $0, disable, or mark categories by purpose. Use ↻ to reflow the rest of the budget around a change.</p>
                     </div>
                     <button onClick={() => addCategory()} className="px-3 py-2 border border-line rounded-md text-sm hover:bg-line/40 flex items-center gap-1.5">
                       <Plus size={15} /> Category
                     </button>
                   </div>
+                  {regenerateError && <p className="px-4 py-2 text-xs text-clay border-b border-line/60">{regenerateError}</p>}
                   {categories.length === 0 ? (
                     <p className="p-4 text-sm text-slate">No budget categories added yet.</p>
                   ) : (
@@ -338,7 +360,7 @@ export default function BudgetPage() {
                       const pct = category.allocated > 0 ? Math.min(category.spent / category.allocated, 1) : category.spent > 0 ? 1 : 0;
                       return (
                         <div key={`${category.name}-${index}`} className={cn("p-4", index !== categories.length - 1 && "border-b border-line/60")}>
-                          <div className="grid grid-cols-1 md:grid-cols-[1fr_120px_140px_120px_36px] gap-3 items-end">
+                          <div className="grid grid-cols-1 md:grid-cols-[1fr_120px_140px_120px_76px] gap-3 items-end">
                             <label className="text-sm">
                               <span className="block text-slate mb-1">Category</span>
                               <input
@@ -375,13 +397,25 @@ export default function BudgetPage() {
                               <span className="block text-slate mb-1">Actual spent</span>
                               <p className="border border-line rounded-md px-3 py-2 bg-paper/60">{formatCurrency(category.spent)}</p>
                             </div>
-                            <button
-                              onClick={() => removeCategory(index)}
-                              className="h-9 rounded-md text-clay hover:bg-clay/10 flex items-center justify-center"
-                              title="Delete category"
-                            >
-                              <Trash2 size={16} />
-                            </button>
+                            <div className="flex gap-1">
+                              {budget && (
+                                <button
+                                  onClick={() => regenerateWithChange(category.name, category.allocated)}
+                                  disabled={regeneratingCategory !== null}
+                                  className="h-9 w-9 rounded-md text-moss hover:bg-moss/10 flex items-center justify-center disabled:opacity-50"
+                                  title="Regenerate the rest of the budget around this amount"
+                                >
+                                  <RefreshCw size={16} className={cn(regeneratingCategory === category.name && "animate-spin")} />
+                                </button>
+                              )}
+                              <button
+                                onClick={() => removeCategory(index)}
+                                className="h-9 w-9 rounded-md text-clay hover:bg-clay/10 flex items-center justify-center"
+                                title="Delete category"
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            </div>
                           </div>
                           <div className="mt-3">
                             <label className="inline-flex items-center gap-2 text-xs text-slate mb-2">
