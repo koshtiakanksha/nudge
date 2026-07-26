@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { PlaidLinkOnSuccess, usePlaidLink } from "react-plaid-link";
 import { Check, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
 import { Transaction, PlaidItem } from "@/types/api";
@@ -28,6 +29,7 @@ export default function TransactionsPage() {
   const [syncing, setSyncing] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
+  const [linkToken, setLinkToken] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [rangePreset, setRangePreset] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -67,19 +69,84 @@ export default function TransactionsPage() {
     load();
   }, []);
 
+  const handlePlaidSuccess: PlaidLinkOnSuccess = useCallback(
+    async (publicToken, metadata) => {
+      setLinking(true);
+      setLinkError(null);
+
+      if (!publicToken) {
+        setLinkError("Plaid did not return a public token.");
+        setLinking(false);
+        setLinkToken(null);
+        return;
+      }
+
+      try {
+        const item = await api.exchangeToken(
+          publicToken,
+          metadata.institution?.name || undefined
+        );
+        setItems((previous) => [...previous, item]);
+      } catch (error) {
+        console.error("Failed to exchange Plaid token:", error);
+        setLinkError(
+          error instanceof Error
+            ? error.message
+            : "Failed to connect the account."
+        );
+      } finally {
+        setLinking(false);
+        setLinkToken(null);
+      }
+    },
+    []
+  );
+
+  const { open: openPlaid, ready: plaidReady } = usePlaidLink({
+    token: linkToken,
+    onSuccess: handlePlaidSuccess,
+    onExit: (error) => {
+      if (error) {
+        console.error("Plaid Link exited with an error:", error);
+        setLinkError(error.display_message || error.error_message);
+      }
+
+      setLinking(false);
+      setLinkToken(null);
+    },
+  });
+
+  useEffect(() => {
+    if (linkToken && plaidReady) {
+      openPlaid();
+    }
+  }, [linkToken, plaidReady, openPlaid]);
+
   const handleLink = async () => {
     setLinking(true);
     setLinkError(null);
+
     try {
-      const { mock_mode } = await api.createLinkToken();
-      // In production this opens Plaid Link UI; in local sample mode we simulate the
-      // exchange directly since there's no real bank to connect to.
-      const item = await api.exchangeToken("mock-public-token", mock_mode ? "Sample Bank" : undefined);
-      setItems((prev) => [...prev, item]);
-    } catch (err) {
-      console.error("Failed to link bank account:", err);
-      setLinkError(err instanceof Error ? err.message : "Failed to link account. Check the console for details.");
-    } finally {
+      const result = await api.createLinkToken();
+
+      if (result.mock_mode) {
+        const item = await api.exchangeToken(
+          "mock-public-token",
+          "Sample Bank"
+        );
+        setItems((previous) => [...previous, item]);
+        setLinking(false);
+        return;
+      }
+
+      setLinkToken(result.link_token);
+    } catch (error) {
+      console.error("Failed to create Plaid Link token:", error);
+      setLinkError(
+        error instanceof Error
+          ? error.message
+          : "Failed to start account linking."
+      );
       setLinking(false);
     }
   };
