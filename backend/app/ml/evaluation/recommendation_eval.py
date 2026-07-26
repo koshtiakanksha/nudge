@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from app.ml.evaluation.recommendation_scenarios import generate_budget_scenarios
+from app.services.category_role_service import is_non_negotiable
 from app.services.claude_service import claude_service
 
 # Approximate per-request pricing for the configured model, used only to
@@ -183,7 +184,8 @@ def run_recommendation_benchmark(n_consistency_runs: int = 3, seed: int = 42) ->
 
         grounding = _score_grounding(
             result, spendable, buffer_reserved,
-            scenario["spending_by_category"], scenario["non_negotiables"],
+            scenario["spending_by_category"],
+            [cat for cat, role in scenario["category_roles"].items() if is_non_negotiable(role)],
         )
         agreement = _score_agreement(result, scenario["spending_by_category"])
         consistency = _score_consistency(scenario, n_runs=n_consistency_runs)

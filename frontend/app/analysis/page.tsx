@@ -150,7 +150,7 @@ export default function AnalysisPage() {
               <Card>
                 <CardLabel>Actual vs. budgeted{comparison ? ` (${comparison.month.slice(0, 7)})` : ""}</CardLabel>
                 {!comparison?.has_budget ? (
-                  <p className="text-sm text-slate">No budget saved for this month yet -- generate or save one on the Budget page to see this comparison. Pick a specific month above (not "Whole year") to compare.</p>
+                  <p className="text-sm text-slate">No budget saved for this month yet -- generate or save one on the Budget page to see this comparison. Pick a specific month above (not &ldquo;Whole year&rdquo;) to compare.</p>
                 ) : comparisonData.length === 0 ? (
                   <p className="text-sm text-slate">No budgeted or actual spending to compare for this month.</p>
                 ) : (

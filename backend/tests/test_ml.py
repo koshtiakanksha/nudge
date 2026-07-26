@@ -6,13 +6,13 @@ from app.ml.forecasting import forecast_spend
 
 def test_forecast_cold_start_fallback():
     daily_spend = [{"date": date.today() - timedelta(days=i), "amount": 50.0} for i in range(5, 0, -1)]
-    result = forecast_spend(daily_spend, days_remaining_in_month=10, month_end_date=date.today() + timedelta(days=10))
+    result = forecast_spend(daily_spend, days_remaining_in_month=10, month_end_date=date.today() + timedelta(days=10), already_spent_this_month=150.0)
     assert "points" in result
     assert result["month_end_projection"] > 0
 
 
 def test_forecast_empty_data():
-    result = forecast_spend([], days_remaining_in_month=10, month_end_date=date.today())
+    result = forecast_spend([], days_remaining_in_month=10, month_end_date=date.today(), already_spent_this_month=0.0)
     assert result["points"] == []
     assert result["month_end_projection"] == 0.0
 

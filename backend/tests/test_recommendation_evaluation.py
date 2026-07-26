@@ -1,5 +1,6 @@
 from app.ml.evaluation.recommendation_eval import _score_grounding, _score_agreement, _extract_numbers
 from app.ml.evaluation.recommendation_scenarios import generate_budget_scenarios
+from app.services.category_role_service import is_non_negotiable
 from app.services.claude_service import claude_service
 
 
@@ -73,7 +74,8 @@ def test_mock_budget_is_grounded_by_construction():
         spendable = round(spend_ceiling - buffer_reserved, 2)
         scores = _score_grounding(
             result, spendable, buffer_reserved,
-            scenario["spending_by_category"], scenario["non_negotiables"],
+            scenario["spending_by_category"],
+            [cat for cat, role in scenario["category_roles"].items() if is_non_negotiable(role)],
         )
         assert scores["category_grounding"] == 1.0
         assert scores["within_budget"] is True
