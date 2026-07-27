@@ -1,4 +1,18 @@
+import { getSupabaseClient } from "@/lib/supabase";
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+
+async function getAccessToken(): Promise<string | null> {
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  const {
+    data: { session },
+  } = await getSupabaseClient().auth.getSession();
+
+  return session?.access_token ?? null;
+}
 
 class ApiError extends Error {
   status: number;
@@ -16,7 +30,7 @@ function periodQuery(period?: { year?: number; month?: number }): string {
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = typeof window !== "undefined" ? localStorage.getItem("nudge_token") : null;
+  const token = await getAccessToken();
   const isForm = typeof FormData !== "undefined" && options.body instanceof FormData;
 
   const res = await fetch(`${API_BASE}${path}`, {
@@ -72,7 +86,7 @@ export const api = {
     const params = new URLSearchParams();
     if (category) params.set("category", category);
     if (rangePreset) params.set("range_preset", rangePreset);
-    const token = typeof window !== "undefined" ? localStorage.getItem("nudge_token") : null;
+    const token = await getAccessToken();
     const res = await fetch(`${API_BASE}/transactions/export?${params.toString()}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });

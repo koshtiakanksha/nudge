@@ -2,32 +2,53 @@
 Central application configuration.
 
 Every external integration has a corresponding `*_configured` property.
-When a key is missing, the relevant service module falls back to a mock
-implementation so the app is fully runnable out of the box.
+When credentials are missing, the relevant service falls back to mock
+behavior so the app remains runnable locally.
 """
 from functools import lru_cache
-from typing import List
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        extra="ignore",
+    )
 
     # App
     environment: str = "development"
     debug: bool = True
     secret_key: str = "dev-secret-change-me"
     api_v1_prefix: str = "/api/v1"
-    allowed_origins: str = "http://localhost:3000,http://localhost:3001,http://localhost:3002,http://127.0.0.1:3000,http://127.0.0.1:3001,http://127.0.0.1:3002"
+    allowed_origins: str = (
+        "http://localhost:3000,"
+        "http://localhost:3001,"
+        "http://localhost:3002,"
+        "http://127.0.0.1:3000,"
+        "http://127.0.0.1:3001,"
+        "http://127.0.0.1:3002"
+    )
 
-    # Supabase / DB
+    # Supabase / authentication
     supabase_url: str = ""
+
+    # Modern Supabase API keys
+    supabase_publishable_key: str = ""
+    supabase_secret_key: str = ""
+
+    # Legacy Supabase keys, retained temporarily for compatibility
     supabase_anon_key: str = ""
     supabase_service_role_key: str = ""
-    database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/nudge"
-    sync_database_url: str = "postgresql://postgres:postgres@localhost:5432/nudge"
     supabase_jwt_secret: str = ""
+
+    # PostgreSQL
+    database_url: str = (
+        "postgresql+asyncpg://postgres:postgres@localhost:5432/nudge"
+    )
+    sync_database_url: str = (
+        "postgresql://postgres:postgres@localhost:5432/nudge"
+    )
 
     # Encryption
     token_encryption_key: str = ""
@@ -48,7 +69,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     claude_model: str = "claude-sonnet-4-6"
 
-    # Price intel
+    # Price intelligence
     camelcamelcamel_api_key: str = ""
     scraper_user_agent: str = "Mozilla/5.0 (NudgeBot/1.0)"
 
@@ -76,13 +97,20 @@ class Settings(BaseSettings):
     sentry_dsn: str = ""
 
     @property
-    def cors_origins(self) -> List[str]:
-        return [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
+    def cors_origins(self) -> list[str]:
+        return [
+            origin.strip()
+            for origin in self.allowed_origins.split(",")
+            if origin.strip()
+        ]
 
-    # --- mock-mode flags ---
+    # Integration status
     @property
     def plaid_configured(self) -> bool:
-        return bool(self.plaid_client_id and self.plaid_secret)
+        return bool(
+            self.plaid_client_id
+            and self.plaid_secret
+        )
 
     @property
     def claude_configured(self) -> bool:
@@ -90,7 +118,22 @@ class Settings(BaseSettings):
 
     @property
     def supabase_configured(self) -> bool:
-        return bool(self.supabase_url and self.supabase_service_role_key)
+        """Whether Supabase authentication can be used."""
+        return bool(
+            self.supabase_url
+            or self.supabase_jwt_secret
+        )
+
+    @property
+    def supabase_admin_configured(self) -> bool:
+        """Whether server-side Supabase administrative access is available."""
+        return bool(
+            self.supabase_url
+            and (
+                self.supabase_secret_key
+                or self.supabase_service_role_key
+            )
+        )
 
     @property
     def places_configured(self) -> bool:
