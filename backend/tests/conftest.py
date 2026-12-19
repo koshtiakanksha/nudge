@@ -78,10 +78,17 @@ async def db_session_factory(db_engine):
     )
 
 
-def _seed_user_data(session: AsyncSession, user_id: uuid.UUID, tag: str) -> None:
+async def _seed_user_data(
+    session: AsyncSession, user_id: uuid.UUID, tag: str
+) -> None:
     """Give a user one row in each isolation-relevant table.
 
     `tag` makes every row traceable to its owner so a leak is obvious.
+
+    Rows are flushed in foreign-key order (user -> statement -> transaction
+    -> dependents). Postgres enforces FKs during the flush, and SQLAlchemy
+    batches inserts by table, so a parent must be flushed before its
+    children or the insert is rejected.
     """
     session.add(
         User(
@@ -92,6 +99,7 @@ def _seed_user_data(session: AsyncSession, user_id: uuid.UUID, tag: str) -> None
             onboarding_complete=True,
         )
     )
+    await session.flush()
 
     statement = StatementUpload(
         id=uuid.uuid4(),
@@ -103,6 +111,7 @@ def _seed_user_data(session: AsyncSession, user_id: uuid.UUID, tag: str) -> None
         status="processed",
     )
     session.add(statement)
+    await session.flush()
 
     txn = Transaction(
         id=uuid.uuid4(),
@@ -115,6 +124,7 @@ def _seed_user_data(session: AsyncSession, user_id: uuid.UUID, tag: str) -> None
         statement_id=statement.id,
     )
     session.add(txn)
+    await session.flush()
 
     session.add(
         Budget(
@@ -153,8 +163,8 @@ def _seed_user_data(session: AsyncSession, user_id: uuid.UUID, tag: str) -> None
 async def seeded_users(db_session_factory):
     """Seed users A and B, each owning a full set of rows."""
     async with db_session_factory() as session:
-        _seed_user_data(session, USER_A_ID, "alice")
-        _seed_user_data(session, USER_B_ID, "bob")
+        await _seed_user_data(session, USER_A_ID, "alice")
+        await _seed_user_data(session, USER_B_ID, "bob")
         await session.commit()
     return {"a": USER_A_ID, "b": USER_B_ID}
 
