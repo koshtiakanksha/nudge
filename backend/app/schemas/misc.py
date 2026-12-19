@@ -1,7 +1,7 @@
 import uuid
 from datetime import date
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 # --- Forecast ---
@@ -105,8 +105,14 @@ class DealOut(BaseModel):
 
 
 # --- Chat ---
+# Cap the message length so a single request can't send an unbounded
+# prompt to Claude (cost) or the database (storage). 2000 chars is well
+# above any real question and far below the model's context limit.
+CHAT_MESSAGE_MAX_LENGTH = 2000
+
+
 class ChatRequest(BaseModel):
-    message: str
+    message: str = Field(min_length=1, max_length=CHAT_MESSAGE_MAX_LENGTH)
 
 
 class ChatResponse(BaseModel):

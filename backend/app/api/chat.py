@@ -2,10 +2,12 @@ import calendar
 import re
 from datetime import date
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+from app.core.rate_limit import limiter
 from app.core.security import CurrentUser, get_current_user
 from app.db.session import get_db
 from app.models.chat_message import ChatMessage
@@ -14,6 +16,7 @@ from app.models.user import User
 from app.schemas.misc import ChatHistoryItem, ChatRequest, ChatResponse
 from app.api.decision_context import build_decision_context
 from app.services.affordability_service import affordability_verdict
+from app.services.ai_guard import ai_guard
 from app.services.claude_service import claude_service
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -56,7 +59,9 @@ async def _build_context(db: AsyncSession, user_id) -> dict:
 
 
 @router.post("", response_model=ChatResponse)
+@limiter.limit(settings.rate_limit_chat)
 async def chat(
+    request: Request,
     payload: ChatRequest,
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -68,8 +73,22 @@ async def chat(
     history_dicts = [{"role": h.role, "content": h.content} for h in history]
 
     context = await _build_context(db, current.id)
+
+    # A rule-based decision reply needs no Claude call. Only guard and
+    # record usage when we're about to actually hit the model.
     decision = await _decision_reply(db, current.id, payload.message)
-    result = decision or claude_service.chat(payload.message, context, history_dicts)
+    if decision is not None:
+        result = decision
+    else:
+        guard = await ai_guard.check(db, "chat", current.id)
+        if guard.allowed:
+            result = claude_service.chat(payload.message, context, history_dicts)
+            if not claude_service.mock_mode:
+                await ai_guard.record(db, "chat", current.id)
+        else:
+            # Over a cap or kill switch off: degrade to the deterministic
+            # mock reply rather than failing the request.
+            result = claude_service._mock_chat(payload.message, context)
 
     db.add(ChatMessage(user_id=current.id, role="user", content=payload.message))
     db.add(

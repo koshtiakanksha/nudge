@@ -39,6 +39,9 @@ beautifulsoup4==4.12.3
 # Claude / Anthropic
 anthropic==0.39.0
 
+# Rate limiting (per-IP, same library as ClickPath)
+slowapi==0.1.9
+
 # Plotting data prep
 plotly==5.24.1
 

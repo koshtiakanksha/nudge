@@ -69,6 +69,22 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     claude_model: str = "claude-sonnet-4-6"
 
+    # AI safety controls
+    # Kill switch: when false, every Claude call short-circuits to the
+    # deterministic mock path instead of hitting the API.
+    ai_enabled: bool = True
+    # Global cap on estimated Claude spend per UTC day, across all users.
+    # Once exceeded, further calls fall back to mock until the next day.
+    ai_daily_cost_limit_usd: float = 10.0
+    # Per-user daily caps on AI-backed actions.
+    ai_user_daily_chat_limit: int = 30
+    ai_user_daily_upload_limit: int = 10
+
+    # Rate limiting (slowapi, per client IP)
+    rate_limit_default: str = "120/minute"
+    rate_limit_chat: str = "20/minute"
+    rate_limit_upload: str = "10/minute"
+
     # Price intelligence
     camelcamelcamel_api_key: str = ""
     scraper_user_agent: str = "Mozilla/5.0 (NudgeBot/1.0)"
