@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 # Importing the models package registers every table on Base.metadata so
 # that create_all builds the full schema. Import it before binding the
@@ -55,8 +56,17 @@ USER_B_ID = uuid.UUID("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
 
 @pytest_asyncio.fixture
 async def db_engine():
-    """A fresh schema on the test database for each test, dropped after."""
-    engine = create_async_engine(TEST_DATABASE_URL, future=True)
+    """A fresh schema on the test database for each test, dropped after.
+
+    NullPool means every session checkout opens a new asyncpg connection
+    on whatever event loop is currently running. The async fixtures run on
+    pytest-asyncio's loop while the sync TestClient drives the app on its
+    own portal loop; a pooled connection bound to one loop can't be used
+    from the other, so NullPool avoids that cross-loop reuse.
+    """
+    engine = create_async_engine(
+        TEST_DATABASE_URL, future=True, poolclass=NullPool
+    )
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
