@@ -9,6 +9,9 @@ from app.core.config import settings
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Fail closed: in production, refuse to start with an unsafe config.
+    settings.validate_production()
+
     if settings.sentry_dsn:
         import sentry_sdk
 
