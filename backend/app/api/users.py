@@ -1,13 +1,17 @@
 import uuid
+from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import CurrentUser, get_current_user
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.user import UserProfileOut, UserProfileUpdate
+from app.schemas.user import AccountDeletionResult, UserProfileOut, UserProfileUpdate
+from app.services.account_service import delete_user_account, export_user_data
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -50,3 +54,31 @@ async def update_me(
     await db.commit()
     await db.refresh(user)
     return user
+
+
+@router.get("/me/export")
+async def export_me(
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Download everything Nudge stores about the user as JSON."""
+    data = await export_user_data(db, current.id)
+    filename = f"nudge-data-{current.id}-{date.today().isoformat()}.json"
+    return JSONResponse(
+        content=jsonable_encoder(data),
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.delete("/me", response_model=AccountDeletionResult)
+async def delete_me(
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Permanently delete the user's account and all of their data.
+
+    Removes every row the user owns, the user record, and the Supabase
+    auth user. This is irreversible; the frontend confirms before calling.
+    """
+    counts = await delete_user_account(db, current.id)
+    return AccountDeletionResult(deleted=True, rows_deleted=counts)

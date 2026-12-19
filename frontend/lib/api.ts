@@ -250,6 +250,28 @@ export const api = {
     }),
   getChatHistory: () => request<import("@/types/api").ChatMessage[]>("/chat/history"),
 
+  downloadMyData: async () => {
+    const token = await getAccessToken();
+    const res = await fetch(`${API_BASE}/users/me/export`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new ApiError(res.status, "Failed to export your data");
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `nudge-data-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+
+  deleteMyAccount: () =>
+    request<{ deleted: boolean; rows_deleted: Record<string, number> }>("/users/me", {
+      method: "DELETE",
+    }),
+
   simulateScenario: (payload: import("@/types/api").ScenarioRequest) =>
     request<import("@/types/api").ScenarioResult>("/scenarios/simulate", {
       method: "POST",
