@@ -159,6 +159,69 @@ class Settings(BaseSettings):
     def sendgrid_configured(self) -> bool:
         return bool(self.sendgrid_api_key)
 
+    def validate_production(self) -> None:
+        """Refuse to run with an unsafe configuration in production.
+
+        When ``ENVIRONMENT=production`` the server must fail closed: if any
+        of the guarantees below is missing, a misconfigured deploy could
+        silently fall back to development behavior (for example the shared
+        dev user in ``app/core/security.py``) and expose every user's data
+        in one shared account. This is called at startup; see ``main.py``.
+
+        Raises:
+            RuntimeError: listing every misconfiguration found, so the
+                operator can fix them in one pass.
+        """
+        if self.environment != "production":
+            return
+
+        problems: list[str] = []
+
+        # SUPABASE_URL must be set so the dev-user fallback in
+        # get_current_user can never run in production.
+        if not self.supabase_url:
+            problems.append(
+                "SUPABASE_URL must be set (otherwise authentication falls "
+                "back to a single shared development user)"
+            )
+
+        # TOKEN_ENCRYPTION_KEY must be set so Plaid tokens are never stored
+        # as plaintext:: values.
+        if not self.token_encryption_key:
+            problems.append(
+                "TOKEN_ENCRYPTION_KEY must be set (otherwise secrets are "
+                "stored as plaintext)"
+            )
+
+        # The default development secret must never reach production.
+        if self.secret_key == "dev-secret-change-me":
+            problems.append(
+                "SECRET_KEY must not be the default 'dev-secret-change-me'"
+            )
+
+        # Debug mode leaks internals and must be off in production.
+        if self.debug:
+            problems.append("DEBUG must be false")
+
+        # Localhost origins in production CORS indicate a misconfigured or
+        # copied-over development setting.
+        localhost_origins = [
+            origin
+            for origin in self.cors_origins
+            if "localhost" in origin or "127.0.0.1" in origin
+        ]
+        if localhost_origins:
+            problems.append(
+                "ALLOWED_ORIGINS must not contain localhost entries: "
+                + ", ".join(localhost_origins)
+            )
+
+        if problems:
+            raise RuntimeError(
+                "Refusing to start in production with an unsafe "
+                "configuration:\n- " + "\n- ".join(problems)
+            )
+
 
 @lru_cache
 def get_settings() -> Settings:
