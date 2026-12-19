@@ -2,12 +2,15 @@ import json
 import uuid
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+from app.core.rate_limit import limiter
 from app.core.security import CurrentUser, get_current_user
 from app.db.session import get_db
+from app.services.ai_guard import ai_guard
 from app.models.anomaly import Anomaly
 from app.models.budget import Budget
 from app.models.budget_category import BudgetCategory
@@ -37,7 +40,9 @@ router = APIRouter(tags=["statements"])
 
 
 @router.post("/statements/upload", response_model=StatementUploadResponse)
+@limiter.limit(settings.rate_limit_upload)
 async def upload_statement(
+    request: Request,
     file: UploadFile = File(...),
     bank_name: str | None = Form(None),
     statement_month: date = Form(...),
@@ -45,6 +50,14 @@ async def upload_statement(
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    # Per-user daily upload cap and global AI controls. Uploads trigger
+    # Claude-backed categorization downstream, so a hit here means refuse
+    # the upload (unlike chat, there's no cheap deterministic fallback for
+    # the whole upload flow).
+    guard = await ai_guard.check(db, "statement_upload", current.id)
+    if not guard.allowed:
+        raise HTTPException(status_code=429, detail=guard.reason)
+
     content = await file.read()
     try:
         file_type = analyzer["validate_upload"](file.filename or "statement", len(content)).removeprefix(".")
@@ -96,6 +109,7 @@ async def upload_statement(
     statement.status = "parsed"
     await db.commit()
     await db.refresh(statement)
+    await ai_guard.record(db, "statement_upload", current.id)
     return StatementUploadResponse(
         statement=statement,
         parsed_count=len(parsed),

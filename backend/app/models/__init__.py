@@ -1,4 +1,5 @@
 from app.db.session import Base  # noqa: F401
+from app.models.ai_usage import AIUsage  # noqa: F401
 from app.models.anomaly import Anomaly  # noqa: F401
 from app.models.affordability import AffordabilityCheck  # noqa: F401
 from app.models.budget import Budget  # noqa: F401
@@ -15,6 +16,7 @@ from app.models.user import User  # noqa: F401
 
 __all__ = [
     "Base",
+    "AIUsage",
     "Anomaly",
     "AffordabilityCheck",
     "Budget",
