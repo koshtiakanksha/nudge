@@ -97,6 +97,11 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+        # Auth happens directly against Supabase from the browser, so these
+        # must be set (they are baked into the build). Export them in your
+        # shell or a .env next to this file before `docker-compose build`.
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}
     restart: unless-stopped
     ports:
       - "3000:3000"

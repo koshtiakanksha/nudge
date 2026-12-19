@@ -13,7 +13,9 @@ export function getSupabaseClient(): SupabaseClient {
 
   if (!url || !publishableKey) {
     throw new Error(
-      "Supabase frontend environment variables are not configured."
+      "Supabase is not configured: set NEXT_PUBLIC_SUPABASE_URL and " +
+        "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (see frontend/.env.example). " +
+        "These are baked in at build time, so rebuild after setting them."
     );
   }
 
