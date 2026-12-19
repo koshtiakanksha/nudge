@@ -1,16 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
+import { getSupabaseClient } from "@/lib/supabase";
 import { UserProfile } from "@/types/api";
 import { Card, CardLabel } from "@/components/card";
 import { PageHeader } from "@/components/page-header";
 
 export default function SettingsPage() {
+  const router = useRouter();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [form, setForm] = useState({ monthly_income: "", spend_ceiling: "", buffer_pct: "10" });
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     api.getMe().then((p) => {
@@ -36,6 +44,29 @@ export default function SettingsPage() {
       setSaved(true);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await api.downloadMyData();
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await api.deleteMyAccount();
+      // Account is gone; sign out and send the user to login.
+      await getSupabaseClient().auth.signOut();
+      router.replace("/login");
+    } catch {
+      setDeleteError("Something went wrong deleting your account. Please try again.");
+      setDeleting(false);
     }
   };
 
@@ -94,6 +125,70 @@ export default function SettingsPage() {
           </button>
           {saved && <span className="text-sm text-moss">Saved.</span>}
         </div>
+
+        <Card>
+          <CardLabel>Your data</CardLabel>
+          <p className="text-xs text-slate mb-3">
+            Download everything Nudge stores about you as a JSON file.
+          </p>
+          <button
+            onClick={handleExport}
+            disabled={exporting}
+            className="px-4 py-2 border border-line rounded-md text-sm font-medium hover:bg-mist transition-colors disabled:opacity-60"
+          >
+            {exporting ? "Preparing…" : "Export my data"}
+          </button>
+        </Card>
+
+        <Card>
+          <CardLabel>Delete account</CardLabel>
+          <p className="text-xs text-slate mb-3">
+            Permanently delete your account and all of your data. This cannot be undone.
+          </p>
+
+          {!confirmingDelete ? (
+            <button
+              onClick={() => setConfirmingDelete(true)}
+              className="px-4 py-2 border border-red-300 text-red-600 rounded-md text-sm font-medium hover:bg-red-50 transition-colors"
+            >
+              Delete my account
+            </button>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-xs text-slate">
+                Type <span className="font-semibold">DELETE</span> to confirm.
+              </p>
+              <input
+                type="text"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="DELETE"
+                className="w-full border border-line rounded-md px-3 py-2 text-sm"
+              />
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={handleDelete}
+                  disabled={deleteConfirmText !== "DELETE" || deleting}
+                  className="px-4 py-2 bg-red-600 text-paper rounded-md text-sm font-medium hover:bg-red-700 transition-colors disabled:opacity-50"
+                >
+                  {deleting ? "Deleting…" : "Permanently delete"}
+                </button>
+                <button
+                  onClick={() => {
+                    setConfirmingDelete(false);
+                    setDeleteConfirmText("");
+                    setDeleteError(null);
+                  }}
+                  disabled={deleting}
+                  className="px-4 py-2 border border-line rounded-md text-sm font-medium hover:bg-mist transition-colors disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+              </div>
+              {deleteError && <p className="text-sm text-red-600">{deleteError}</p>}
+            </div>
+          )}
+        </Card>
       </div>
     </>
   );

@@ -17,6 +17,11 @@ class UserProfileUpdate(BaseModel):
     cards: list[CardInput] | None = None
 
 
+class AccountDeletionResult(BaseModel):
+    deleted: bool
+    rows_deleted: dict[str, int]
+
+
 class UserProfileOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
