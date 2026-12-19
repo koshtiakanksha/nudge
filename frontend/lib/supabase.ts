@@ -19,6 +19,16 @@ export function getSupabaseClient(): SupabaseClient {
     );
   }
 
+  // Catch a leftover placeholder or a value that isn't a real Supabase URL
+  // before createClient silently builds a client that only fails later at
+  // fetch time with an opaque "Failed to fetch".
+  if (!/^https:\/\/[a-z0-9-]+\.supabase\.(co|in)$/i.test(url)) {
+    throw new Error(
+      `NEXT_PUBLIC_SUPABASE_URL ("${url}") doesn't look like a Supabase ` +
+        "project URL (expected https://<project>.supabase.co)."
+    );
+  }
+
   supabaseClient = createClient(url, publishableKey, {
     auth: {
       persistSession: true,

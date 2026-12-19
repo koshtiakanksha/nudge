@@ -19,7 +19,18 @@ export default function LoginPage() {
     setMessage(null);
     setError(null);
 
-    const supabase = getSupabaseClient();
+    let supabase;
+    try {
+      supabase = getSupabaseClient();
+    } catch {
+      // Env vars missing: getSupabaseClient throws a configuration error.
+      setError(
+        "Nudge isn't connected to Supabase. Set NEXT_PUBLIC_SUPABASE_URL and " +
+          "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY and rebuild the frontend."
+      );
+      setLoading(false);
+      return;
+    }
 
     try {
       if (signingUp) {
@@ -49,10 +60,18 @@ export default function LoginPage() {
         router.push("/");
       }
     } catch (caughtError) {
+      const raw =
+        caughtError instanceof Error ? caughtError.message : "Authentication failed.";
+      // A bare "Failed to fetch" means the request never reached Supabase:
+      // wrong URL, or (most often for a project idle for months) the
+      // Supabase project is paused or deleted. Make that actionable.
+      const isNetwork = /failed to fetch|network|load failed/i.test(raw);
       setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Authentication failed."
+        isNetwork
+          ? "Couldn't reach Supabase. Check NEXT_PUBLIC_SUPABASE_URL is correct and " +
+              "that your Supabase project isn't paused or deleted (free projects pause " +
+              "after inactivity). Restore it at supabase.com, then try again."
+          : raw
       );
     } finally {
       setLoading(false);
