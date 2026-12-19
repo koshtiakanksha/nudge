@@ -11,6 +11,33 @@ from app.core.config import settings
 from app.core.rate_limit import limiter
 
 
+def _scrub_sentry_event(event, hint):
+    """Strip financial detail before an event leaves for Sentry.
+
+    Removes request bodies and cookies outright (they can carry chat
+    messages, uploads and tokens) and drops local variables from stack
+    frames (transaction descriptions/amounts live there). send_default_pii
+    stays off, so Sentry also won't attach IPs or user data on its own.
+    """
+    request = event.get("request")
+    if isinstance(request, dict):
+        request.pop("data", None)
+        request.pop("cookies", None)
+        if isinstance(request.get("headers"), dict):
+            request["headers"].pop("cookie", None)
+            request["headers"].pop("authorization", None)
+
+    exception = event.get("exception")
+    if isinstance(exception, dict):
+        for value in exception.get("values", []):
+            stacktrace = value.get("stacktrace")
+            if isinstance(stacktrace, dict):
+                for frame in stacktrace.get("frames", []):
+                    frame.pop("vars", None)
+
+    return event
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Fail closed: in production, refuse to start with an unsafe config.
@@ -19,7 +46,13 @@ async def lifespan(app: FastAPI):
     if settings.sentry_dsn:
         import sentry_sdk
 
-        sentry_sdk.init(dsn=settings.sentry_dsn, traces_sample_rate=0.2, environment=settings.environment)
+        sentry_sdk.init(
+            dsn=settings.sentry_dsn,
+            traces_sample_rate=0.2,
+            environment=settings.environment,
+            send_default_pii=False,
+            before_send=_scrub_sentry_event,
+        )
     yield
 
 

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from app.core.privacy import mask_account_numbers
 from app.services.budget_engine import compute_budget_allocation_v2
 from app.services.category_profile_service import build_category_profiles
 from app.services.category_role_service import roles_for_categories
@@ -133,8 +134,12 @@ def parse_statement_bytes(filename: str, content: bytes, category_rules: dict[st
         txn_date = pd.to_datetime(row.get(date_col), errors="coerce")
         if pd.isna(txn_date):
             continue
-        description = _clean_text(row.get(desc_col) if desc_col else row.get(merchant_col))
-        merchant = _clean_text(row.get(merchant_col)) or _guess_merchant(description)
+        description = mask_account_numbers(
+            _clean_text(row.get(desc_col) if desc_col else row.get(merchant_col))
+        )
+        merchant = mask_account_numbers(
+            _clean_text(row.get(merchant_col)) or _guess_merchant(description)
+        )
         amount = _parse_amount(row.get(amount_col)) if amount_col else 0
         debit = _parse_amount(row.get(debit_col)) if debit_col else 0
         credit = _parse_amount(row.get(credit_col)) if credit_col else 0
@@ -154,7 +159,11 @@ def parse_statement_bytes(filename: str, content: bytes, category_rules: dict[st
                 category=category,
                 raw_description=description,
                 confidence_score=confidence,
-                raw_data={str(k): None if pd.isna(v) else str(v) for k, v in row.to_dict().items()},
+                # Store less: the original full statement row (raw_data) is
+                # never read downstream and can hold account numbers and
+                # other PII, so we no longer persist it. The column stays
+                # for compatibility; see Phase 1 "store less".
+                raw_data={},
             )
         )
     return parsed
