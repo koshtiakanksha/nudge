@@ -12,6 +12,7 @@ mock logic so every feature still produces sensible output locally.
 import json
 
 from app.core.config import settings
+from app.core.privacy import redact_for_ai
 from app.services.budget_engine import (
     compute_budget_allocation_v2,
     diff_allocations,
@@ -57,6 +58,23 @@ class ClaudeService:
             self.model = settings.claude_model
 
     # -----------------------------------------------------------------
+    def _create_message(self, *, messages, system=None, **kwargs):
+        """Single choke point for Claude calls: redact every outgoing
+        message (and system prompt) before it leaves the process.
+
+        Routing all calls through here means a new call site can't
+        accidentally skip redaction.
+        """
+        redacted_messages = [
+            {**m, "content": redact_for_ai(m["content"])} for m in messages
+        ]
+        if system is not None:
+            kwargs["system"] = redact_for_ai(system)
+        return self.client.messages.create(
+            model=self.model, messages=redacted_messages, **kwargs
+        )
+
+    # -----------------------------------------------------------------
     def categorize_transaction(self, merchant_name: str, plaid_category: str | None) -> str:
         if self.mock_mode:
             name = (merchant_name or "").lower()
@@ -71,8 +89,7 @@ class ClaudeService:
             f"Merchant: {merchant_name}\nPlaid category: {plaid_category}\n"
             f"Respond with ONLY the category name, nothing else."
         )
-        response = self.client.messages.create(
-            model=self.model,
+        response = self._create_message(
             max_tokens=20,
             messages=[{"role": "user", "content": prompt}],
         )
@@ -158,8 +175,7 @@ Non-negotiable categories: {non_negotiables or 'none'}
 Computed allocation: {json.dumps(engine_result.allocations)}
 
 Respond with ONLY the explanation sentence(s). No JSON, no markdown, no restating the allocation as a list."""
-        response = self.client.messages.create(
-            model=self.model,
+        response = self._create_message(
             max_tokens=300,
             messages=[{"role": "user", "content": prompt}],
         )
@@ -193,8 +209,7 @@ Respond with ONLY the explanation sentence(s). No JSON, no markdown, no restatin
         messages = [{"role": h["role"], "content": h["content"]} for h in history[-10:]]
         messages.append({"role": "user", "content": user_message})
 
-        response = self.client.messages.create(
-            model=self.model,
+        response = self._create_message(
             max_tokens=500,
             system=system,
             messages=messages,
@@ -239,8 +254,8 @@ Respond with ONLY the explanation sentence(s). No JSON, no markdown, no restatin
             f"(typical spend there is ${abs(typical_amount):.2f}). "
             f"Write ONE short, friendly sentence (max 25 words) explaining why this might be worth reviewing."
         )
-        response = self.client.messages.create(
-            model=self.model, max_tokens=60, messages=[{"role": "user", "content": prompt}]
+        response = self._create_message(
+            max_tokens=60, messages=[{"role": "user", "content": prompt}]
         )
         return response.content[0].text.strip()
 
@@ -270,8 +285,8 @@ Lowest historical price: ${min_price:.2f}
 
 Return ONLY valid JSON: {{"verdict": "buy_now"|"wait"|"overpriced", "confidence": <0-100 number>, "reasoning": "<1 sentence>"}}
 """
-        response = self.client.messages.create(
-            model=self.model, max_tokens=200, messages=[{"role": "user", "content": prompt}]
+        response = self._create_message(
+            max_tokens=200, messages=[{"role": "user", "content": prompt}]
         )
         text = response.content[0].text.strip()
         text = text.removeprefix("```json").removeprefix("```").removesuffix("```").strip()

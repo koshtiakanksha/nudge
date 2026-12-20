@@ -46,7 +46,9 @@ async def _send_weekly_pulse_emails():
 
 def _dispatch_email(to_email: str, subject: str, body: str) -> None:
     if not settings.sendgrid_configured:
-        print(f"[MOCK EMAIL] to={to_email} subject={subject!r} body={body!r}")
+        # Don't log the recipient or body: the body carries a dollar amount
+        # and the address is PII. Log only that a send would have happened.
+        print(f"[MOCK EMAIL] would send subject={subject!r} (sendgrid not configured)")
         return
 
     from sendgrid import SendGridAPIClient
