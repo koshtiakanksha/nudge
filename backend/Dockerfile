@@ -26,6 +26,11 @@ RUN if [ "$INSTALL_CMDSTAN" = "1" ]; then \
 
 COPY . .
 
+RUN chmod +x scripts/start.sh
+
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Startup script runs Alembic migrations, then exec's uvicorn on $PORT.
+# Using a script (not an inline shell string) avoids command-parsing and
+# quoting pitfalls when the platform launches the container.
+ENTRYPOINT ["scripts/start.sh"]

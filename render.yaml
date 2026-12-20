@@ -8,8 +8,9 @@
 # The database and auth stay on Supabase; point DATABASE_URL /
 # SYNC_DATABASE_URL and the SUPABASE_* vars at your Supabase project.
 #
-# Migrations run inside dockerCommand on startup because preDeployCommand
-# is a paid-plan feature.
+# Migrations run on container startup via the Dockerfile ENTRYPOINT
+# (backend/scripts/start.sh), because preDeployCommand is a paid-plan
+# feature.
 #
 # Secrets (sync: false below) are set in the Render dashboard, not here.
 
@@ -21,9 +22,10 @@ services:
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     healthCheckPath: /health
-    # Free plans don't support preDeployCommand, so run the migration here,
-    # on startup, before launching the server.
-    dockerCommand: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT"
+    # Startup (migrations then uvicorn on $PORT) is handled by the
+    # Dockerfile ENTRYPOINT (backend/scripts/start.sh). No dockerCommand
+    # override here: free plans have no preDeployCommand, and keeping
+    # startup in the image avoids command-string quoting issues.
     envVars:
       - key: ENVIRONMENT
         value: production
