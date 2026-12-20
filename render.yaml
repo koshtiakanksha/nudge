@@ -1,10 +1,15 @@
-# Render Blueprint for Nudge.
+# Render Blueprint for Nudge (free plan).
 #
-# One web service (FastAPI) plus two scheduled cron jobs. No Celery worker
-# and no Redis: nothing is enqueued on the request path, and the only
-# background work is two periodic jobs, which Render Cron runs directly.
-# The database and auth stay on Supabase; point DATABASE_URL / SYNC_DATABASE_URL
-# and the SUPABASE_* vars at your Supabase project.
+# A single free web service (FastAPI). No Celery worker and no Redis:
+# nothing is enqueued on the request path. The two periodic jobs run as
+# scheduled GitHub Actions (.github/workflows/scheduled-jobs.yml), not
+# Render cron jobs, so the whole Render footprint is one free service.
+#
+# The database and auth stay on Supabase; point DATABASE_URL /
+# SYNC_DATABASE_URL and the SUPABASE_* vars at your Supabase project.
+#
+# Migrations run inside dockerCommand on startup because preDeployCommand
+# is a paid-plan feature.
 #
 # Secrets (sync: false below) are set in the Render dashboard, not here.
 
@@ -12,13 +17,13 @@ services:
   - type: web
     name: nudge-backend
     runtime: docker
+    plan: free
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
-    plan: starter
     healthCheckPath: /health
-    # Run migrations before each deploy goes live.
-    preDeployCommand: alembic upgrade head
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    # Free plans don't support preDeployCommand, so run the migration here,
+    # on startup, before launching the server.
+    dockerCommand: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT"
     envVars:
       - key: ENVIRONMENT
         value: production
@@ -47,66 +52,5 @@ services:
       - key: ANTHROPIC_API_KEY
         sync: false
       # --- Optional integrations ---
-      - key: SENDGRID_API_KEY
-        sync: false            # weekly email is a no-op until this is set
       - key: SENTRY_DSN
-        sync: false
-
-jobs:
-  - type: cron
-    name: nudge-anomaly-scan
-    runtime: docker
-    dockerfilePath: ./backend/Dockerfile
-    dockerContext: ./backend
-    plan: starter
-    schedule: "0 4 * * *"            # 4am UTC daily
-    startCommand: python -m app.jobs.anomaly_scan
-    envVars:
-      - key: ENVIRONMENT
-        value: production
-      - key: DEBUG
-        value: "false"
-      - key: SECRET_KEY
-        sync: false
-      - key: TOKEN_ENCRYPTION_KEY
-        sync: false
-      - key: DATABASE_URL
-        sync: false
-      - key: SYNC_DATABASE_URL
-        sync: false
-      - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_JWT_SECRET
-        sync: false
-      - key: ANTHROPIC_API_KEY
-        sync: false
-
-  - type: cron
-    name: nudge-weekly-pulse
-    runtime: docker
-    dockerfilePath: ./backend/Dockerfile
-    dockerContext: ./backend
-    plan: starter
-    schedule: "0 8 * * 1"            # Monday 8am UTC
-    startCommand: python -m app.jobs.weekly_pulse
-    envVars:
-      - key: ENVIRONMENT
-        value: production
-      - key: DEBUG
-        value: "false"
-      - key: SECRET_KEY
-        sync: false
-      - key: TOKEN_ENCRYPTION_KEY
-        sync: false
-      - key: DATABASE_URL
-        sync: false
-      - key: SYNC_DATABASE_URL
-        sync: false
-      - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_JWT_SECRET
-        sync: false
-      - key: SENDGRID_API_KEY
-        sync: false
-      - key: EMAIL_FROM
         sync: false
