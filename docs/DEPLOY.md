@@ -1,8 +1,10 @@
-# Deploying Nudge (Render + Supabase + Vercel)
+# Deploying Nudge (Render free + Supabase + Vercel)
 
-This is the launch topology: one backend web service on **Render**, the
-database and auth on **Supabase**, the frontend on **Vercel**. No Celery
-worker and no Redis — the two periodic jobs run as Render Cron Jobs.
+This is the launch topology, all on free tiers: one backend web service on
+**Render (free plan)**, the database and auth on **Supabase**, the
+frontend on **Vercel**. No Celery worker and no Redis. The periodic jobs
+run as **scheduled GitHub Actions**, so the Render footprint is a single
+free service.
 
 ## Why no Celery/Redis
 
@@ -10,23 +12,24 @@ Nothing is enqueued on the request path (statement upload and
 categorization run inline in the web process). Celery only ever ran three
 scheduled jobs, one of which (Plaid sync) is for bank linking, which is
 cut for launch. The remaining two — the nightly anomaly scan and the
-weekly pulse email — are plain scheduled commands, so Render Cron runs
+weekly pulse email — are plain scheduled commands, so a scheduler runs
 them directly without a broker.
 
 If a later feature (e.g. Phase 4 email forwarding) adds real request-path
 background work that needs retries and idempotency, reintroduce a queue
 then — a Postgres-backed queue, still no Redis required.
 
-## Backend on Render
+## Backend on Render (free)
 
-`render.yaml` at the repo root is a Render Blueprint. It defines:
+`render.yaml` at the repo root is a Render Blueprint. It defines one
+service:
 
-- `nudge-backend` — the FastAPI web service (Docker, `backend/Dockerfile`).
-  Runs `alembic upgrade head` before each deploy, then uvicorn.
-- `nudge-anomaly-scan` — cron, 4am UTC, `python -m app.jobs.anomaly_scan`.
-- `nudge-weekly-pulse` — cron, Mon 8am UTC, `python -m app.jobs.weekly_pulse`.
+- `nudge-backend` — the FastAPI web service, `plan: free`, Docker
+  (`backend/Dockerfile`). Because the free plan has no `preDeployCommand`,
+  the Alembic migration runs inside `dockerCommand` on startup:
+  `sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT"`.
 
-Create the services from the Blueprint, then set the secret env vars
+Create the service from the Blueprint, then set the secret env vars
 (everything marked `sync: false`) in the Render dashboard:
 
 | Var | Value |
@@ -40,7 +43,6 @@ Create the services from the Blueprint, then set the secret env vars
 | `SUPABASE_JWT_SECRET` | Supabase JWT secret (verifies tokens) |
 | `SUPABASE_SERVICE_ROLE_KEY` | needed so account deletion removes the auth user |
 | `ANTHROPIC_API_KEY` | optional; AI falls back to mock without it |
-| `SENDGRID_API_KEY` | optional; weekly email is a no-op until set |
 | `SENTRY_DSN` | optional |
 
 The production startup check (`validate_production`) refuses to boot if
@@ -55,7 +57,25 @@ from **Project Settings > Database**:
 - `DATABASE_URL`: prefix the pooled connection with `postgresql+asyncpg://`.
 - `SYNC_DATABASE_URL`: the same host/db with a plain `postgresql://` prefix.
 
-Migrations run automatically via the backend's `preDeployCommand`.
+Migrations run automatically on startup (inside the service's
+`dockerCommand`), since the free plan has no pre-deploy hook.
+
+## Scheduled jobs (GitHub Actions)
+
+Instead of Render cron jobs, the periodic jobs run from
+`.github/workflows/scheduled-jobs.yml`:
+
+- **Anomaly scan** — daily at 4am UTC (`python -m app.jobs.anomaly_scan`).
+- **Weekly pulse email** — **disabled for now.** The job is commented out
+  in the workflow; re-enable it (and add the `SendGrid` schedule) once
+  `SENDGRID_API_KEY` is configured.
+
+Add these as repo secrets (**Settings > Secrets and variables >
+Actions**), matching the backend's values: `DATABASE_URL`,
+`SYNC_DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_JWT_SECRET`,
+`TOKEN_ENCRYPTION_KEY`, `SECRET_KEY`, and optionally `ANTHROPIC_API_KEY`.
+You can also run the job on demand from the Actions tab
+(`workflow_dispatch`).
 
 ## Frontend on Vercel
 
