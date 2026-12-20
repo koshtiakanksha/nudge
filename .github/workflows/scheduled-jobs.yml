@@ -1,0 +1,76 @@
+name: Scheduled jobs
+
+# Replaces the Render cron jobs so the Render footprint stays a single
+# free web service. Runs the periodic backend jobs on a schedule against
+# the production (Supabase) database.
+#
+# The weekly pulse email is intentionally disabled for now; re-enable the
+# job below once SendGrid is configured.
+#
+# Required repo secrets (Settings > Secrets and variables > Actions):
+#   DATABASE_URL, SYNC_DATABASE_URL, SUPABASE_URL, SUPABASE_JWT_SECRET,
+#   TOKEN_ENCRYPTION_KEY, SECRET_KEY, ANTHROPIC_API_KEY (optional).
+
+on:
+  schedule:
+    - cron: "0 4 * * *" # anomaly scan, 4am UTC daily
+  workflow_dispatch: {} # allow manual runs from the Actions tab
+
+jobs:
+  anomaly-scan:
+    name: Nightly anomaly scan
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      ENVIRONMENT: production
+      DEBUG: "false"
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SYNC_DATABASE_URL: ${{ secrets.SYNC_DATABASE_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_JWT_SECRET: ${{ secrets.SUPABASE_JWT_SECRET }}
+      TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
+      SECRET_KEY: ${{ secrets.SECRET_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run anomaly scan
+        run: python -m app.jobs.anomaly_scan
+
+  # Weekly pulse email — disabled for now. Uncomment the schedule trigger
+  # and this job once SENDGRID_API_KEY is set as a repo secret.
+  #
+  # weekly-pulse:
+  #   name: Weekly pulse email
+  #   runs-on: ubuntu-latest
+  #   defaults:
+  #     run:
+  #       working-directory: backend
+  #   env:
+  #     ENVIRONMENT: production
+  #     DEBUG: "false"
+  #     DATABASE_URL: ${{ secrets.DATABASE_URL }}
+  #     SYNC_DATABASE_URL: ${{ secrets.SYNC_DATABASE_URL }}
+  #     SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+  #     SUPABASE_JWT_SECRET: ${{ secrets.SUPABASE_JWT_SECRET }}
+  #     TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
+  #     SECRET_KEY: ${{ secrets.SECRET_KEY }}
+  #     SENDGRID_API_KEY: ${{ secrets.SENDGRID_API_KEY }}
+  #     EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-python@v5
+  #       with:
+  #         python-version: "3.12"
+  #         cache: pip
+  #     - name: Install dependencies
+  #       run: pip install -r requirements.txt
+  #     - name: Run weekly pulse
+  #       run: python -m app.jobs.weekly_pulse
