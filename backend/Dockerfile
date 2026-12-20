@@ -13,11 +13,16 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Pre-install Prophet's cmdstan backend at build time so real Prophet
-# forecasting actually runs, instead of every request silently throwing
-# during model.fit() and falling back to the flat moving-average
-# projection. This adds several minutes to the build.
-RUN python -c "import cmdstanpy; cmdstanpy.install_cmdstan()"
+# Optionally pre-install Prophet's cmdstan backend at build time so real
+# Prophet forecasting runs instead of falling back to the moving-average
+# projection. This adds several minutes to the build, so it's off by
+# default: launch ships the moving-average baseline (see plan Phase 5),
+# and forecasting falls back gracefully when cmdstan is absent. Enable
+# with --build-arg INSTALL_CMDSTAN=1.
+ARG INSTALL_CMDSTAN=0
+RUN if [ "$INSTALL_CMDSTAN" = "1" ]; then \
+        python -c "import cmdstanpy; cmdstanpy.install_cmdstan()"; \
+    fi
 
 COPY . .
 
