@@ -26,8 +26,9 @@ service:
 
 - `nudge-backend` — the FastAPI web service, `plan: free`, Docker
   (`backend/Dockerfile`). Because the free plan has no `preDeployCommand`,
-  the Alembic migration runs inside `dockerCommand` on startup:
-  `sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT"`.
+  the Dockerfile's `ENTRYPOINT` is a startup script
+  (`backend/scripts/start.sh`) that runs `alembic upgrade head` and then
+  `exec`s uvicorn on `$PORT`. No `dockerCommand` override is needed.
 
 Create the service from the Blueprint, then set the secret env vars
 (everything marked `sync: false`) in the Render dashboard:
@@ -58,7 +59,8 @@ from **Project Settings > Database**:
 - `SYNC_DATABASE_URL`: the same host/db with a plain `postgresql://` prefix.
 
 Migrations run automatically on startup (inside the service's
-`dockerCommand`), since the free plan has no pre-deploy hook.
+`backend/scripts/start.sh`, the Dockerfile ENTRYPOINT), since the free
+plan has no pre-deploy hook.
 
 ## Scheduled jobs (GitHub Actions)
 
