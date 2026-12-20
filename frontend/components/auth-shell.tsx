@@ -15,11 +15,13 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const supabase = getSupabaseClient();
 
+    const publicPaths = ["/login", "/privacy"];
+
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
       setChecking(false);
 
-      if (!data.session && pathname !== "/login") {
+      if (!data.session && !publicPaths.includes(pathname)) {
         router.replace("/login");
       } else if (data.session && pathname === "/login") {
         router.replace("/");
@@ -32,7 +34,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
       setSession(nextSession);
       setChecking(false);
 
-      if (!nextSession) {
+      if (!nextSession && !publicPaths.includes(pathname)) {
         router.replace("/login");
       }
     });
@@ -40,7 +42,8 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
     return () => subscription.unsubscribe();
   }, [pathname, router]);
 
-  if (pathname === "/login") {
+  // Public pages that don't require a session.
+  if (pathname === "/login" || pathname === "/privacy") {
     return <>{children}</>;
   }
 
@@ -55,7 +58,15 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen">
       <Sidebar />
-      <main className="flex-1 min-w-0">{children}</main>
+      <div className="flex-1 min-w-0 flex flex-col">
+        <main className="flex-1 min-w-0">{children}</main>
+        <footer className="px-8 py-4 border-t border-line text-xs text-slate">
+          Nudge is an educational planning tool, not financial advice.{" "}
+          <a href="/privacy" className="text-moss hover:underline">
+            Privacy
+          </a>
+        </footer>
+      </div>
     </div>
   );
 }
