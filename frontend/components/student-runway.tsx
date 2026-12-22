@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/format";
-import { balanceSeries, missingInfo, ordinal, safeText, sparkline, tightestText } from "@/lib/home-view";
-import { computeRunway, type RunwayInputs } from "@/lib/runway";
+import { balanceSeries, limitNote, missingInfo, ordinal, pickedDay, safeText, sparkline, tightestText } from "@/lib/home-view";
+import { addDays, computeRunway, type RunwayInputs } from "@/lib/runway";
 import {
   buildPlan,
   CUT_STEP,
@@ -98,6 +98,7 @@ export function StudentRunway() {
 
       <main>
         <h1 className="font-display text-[1.375rem] font-semibold leading-tight sm:text-3xl">Will my money last the semester?</h1>
+        <p className="mt-1 text-sm text-slate">No sign-up. Your numbers stay in this browser.</p>
 
         {!form || !today || !plan ? (
           <p className="mt-6 text-sm text-slate">Loading…</p>
@@ -164,7 +165,7 @@ function Sentence({
         onChange={(value) => setIncome(row.id, { frequency: value as IncomeFrequency })}
       />
       {row.frequency === "once" ? " on " : ", next on "}
-      <DatePick label={`${name}: next date`} value={row.nextDate} onChange={(nextDate) => setIncome(row.id, { nextDate })} after="." />
+      <DatePick label={`${name}: next date`} value={row.nextDate} today={today} min={addDays(today, 1)} onChange={(nextDate) => setIncome(row.id, { nextDate })} after="." />
       <Note error={errors[row.id]} note={row.nextDate ? incomeNote(row, form, today) : null} />
     </>
   );
@@ -217,7 +218,7 @@ function Sentence({
       <div>
         I spend about <Money label="Weekly spending, not counting rent and bills" value={form.weeklySpending} error={errors.weeklySpending} onChange={(weeklySpending) => update({ weeklySpending })} /> a week,{" "}
         <span className="whitespace-nowrap">
-          until <DatePick label="Semester end date" value={form.endDate} min={today} error={errors.endDate} onChange={(endDate) => update({ endDate })} after="." />
+          until <DatePick label="Semester end date" value={form.endDate} today={today} min={today} error={errors.endDate} onChange={(endDate) => update({ endDate })} after="." />
         </span>
         <Note error={errors.weeklySpending ?? errors.endDate} />
       </div>
@@ -361,6 +362,7 @@ function Choice({
 function DatePick({
   label,
   value,
+  today,
   onChange,
   min,
   error,
@@ -368,8 +370,9 @@ function DatePick({
 }: {
   label: string;
   value: string;
+  today: string;
   onChange: (value: string) => void;
-  min?: string;
+  min: string;
   error?: string;
   after?: string;
 }) {
@@ -377,7 +380,7 @@ function DatePick({
     <span className="whitespace-nowrap">
       <span className={cn(BLANK, PICKER, error && INVALID)}>
         <span aria-hidden className={cn(!value && "font-normal text-slate")}>
-          {value ? formatDay(value) : "pick a date"}
+          {value ? pickedDay(value, today) : "pick a date"}
         </span>
         <input
           type="date"
@@ -459,6 +462,7 @@ function Answer({
   const result = computeRunway(current);
   const answer = headline(result, inputs.endDate, today);
   const good = answer.tone === "good";
+  const limit = limitNote(inputs);
 
   return (
     <>
@@ -469,6 +473,12 @@ function Answer({
         </p>
         <dl className="mt-2 space-y-0.5">
           <Fact name="Safe to spend">{safeText(result.safeToSpendPerWeek)}</Fact>
+          {limit && (
+            <div className="text-sm">
+              <dt className="sr-only">Why</dt>
+              <dd>{limit}</dd>
+            </div>
+          )}
           <Fact name="Tightest day">{tightestText(result.lowestBalance, result.lowestBalanceDate)}</Fact>
         </dl>
         <Sparkline inputs={current} label={`Money over time. Tightest day: ${tightestText(result.lowestBalance, result.lowestBalanceDate)}.`} />

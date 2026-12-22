@@ -54,3 +54,43 @@ export function sparkline(series: number[]) {
     low: { x: x(lowest), y: y(values[lowest]) },
   };
 }
+
+/**
+ * Explains a safe-to-spend that's held down by an early tight day, or null.
+ *
+ * Each day allows (money before spending - cushion) / weeks so far, and the
+ * smallest of those is safe-to-spend. If the last day with that smallest
+ * value isn't the end date, money must arrive the very next day, and more is
+ * affordable from then on.
+ */
+export function limitNote(inputs: RunwayInputs): string | null {
+  const reserve = Math.round((inputs.buffer ?? 0) * 100);
+  const spare = balanceSeries({ ...inputs, weeklySpending: 0 }).map((balance) => Math.round(balance * 100) - reserve);
+  if (Math.min(...spare) < 0) return null; // bills or the cushion can't be covered at all
+
+  let tight = 0;
+  spare.forEach((cents, i) => {
+    if (cents * (tight + 1) <= spare[tight] * (i + 1)) tight = i;
+  });
+  const daysAfter = spare.length - 1 - tight;
+  if (daysAfter < 7) return null;
+
+  const incomeDay = addDays(inputs.startDate, tight + 1);
+  const safeNow = computeRunway(inputs).safeToSpendPerWeek;
+  const safeLater = computeRunway({ ...inputs, startDate: incomeDay, moneyNow: inputs.buffer ?? 0 }).safeToSpendPerWeek;
+  if (Math.floor(safeLater) <= Math.floor(safeNow)) return null; // no visible difference
+
+  const nextIncome = inputs.incomeEvents
+    .filter((event) => event.amount > 0)
+    .map((event) => event.date)
+    .sort()[0];
+  const income = nextIncome === incomeDay ? "your next income" : `your income on ${formatDay(incomeDay)}`;
+  return `Limited by ${formatDay(addDays(incomeDay, -1))}. After ${income}, you can spend more.`;
+}
+
+/** "January 8" for the next January 8; adds the year for any other, so a wrong year is easy to spot. */
+export function pickedDay(date: string, today: string): string {
+  const days = toDayNumber(date) - toDayNumber(today);
+  const isNext = days >= 0 && (date.slice(0, 4) === today.slice(0, 4) || date.slice(5) < today.slice(5)) && days < 366;
+  return isNext ? formatDay(date) : `${formatDay(date)}, ${Number(date.slice(0, 4))}`;
+}
