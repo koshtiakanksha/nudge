@@ -145,7 +145,7 @@ export default function AffordPage() {
                   </button>
                 )}
                 <Link href="/budget" className="px-3 py-2 border border-line rounded-md text-sm hover:bg-line/40">Rebalance budget</Link>
-                <Link href="/" className="px-3 py-2 border border-line rounded-md text-sm hover:bg-line/40">View forecast</Link>
+                <Link href="/dashboard" className="px-3 py-2 border border-line rounded-md text-sm hover:bg-line/40">View forecast</Link>
                 <Link href="/chat" className="px-3 py-2 border border-line rounded-md text-sm hover:bg-line/40">Ask Nudge</Link>
               </div>
             </Card>

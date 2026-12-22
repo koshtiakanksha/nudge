@@ -34,7 +34,7 @@ export default function LoginPage() {
         if (signUpError) throw signUpError;
 
         if (data.session) {
-          router.push("/");
+          router.push("/dashboard");
         } else {
           setMessage("Check your email to confirm your account.");
         }
@@ -46,7 +46,7 @@ export default function LoginPage() {
           });
 
         if (signInError) throw signInError;
-        router.push("/");
+        router.push("/dashboard");
       }
     } catch (caughtError) {
       setError(
