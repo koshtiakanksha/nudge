@@ -1,0 +1,112 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CalendarDays, LineChart, Settings2 } from "lucide-react";
+import { cn } from "@/lib/format";
+import { blankState } from "@/lib/nudge/state";
+import { ImportButton, SetupTab } from "./setup-tab";
+import { Button, Card } from "./ui";
+import { useNudge } from "./use-nudge";
+
+const TABS = [
+  { id: "week", label: "This week", Icon: CalendarDays },
+  { id: "plan", label: "Plan", Icon: LineChart },
+  { id: "setup", label: "Setup", Icon: Settings2 },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
+
+/** The one-screen version, for people who don't want the details. */
+const SIMPLE_PAGE = "/";
+
+const TOAST_MS = 3500;
+
+/** The tab is kept in the address (#plan), so Back and refresh work. */
+function useTab(): [Tab | null, (tab: Tab) => void] {
+  const [tab, setTab] = useState<Tab | null>(null);
+  useEffect(() => {
+    const read = () => {
+      setTab(TABS.find((t) => `#${t.id}` === window.location.hash)?.id ?? null);
+      window.scrollTo(0, 0);
+    };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+  const open = useCallback((next: Tab) => void (window.location.hash = next), []);
+  return [tab, open];
+}
+
+export function NudgeApp() {
+  const [toast, setToast] = useState("");
+  const timer = useRef<number>();
+  const say = useCallback((message: string) => {
+    setToast(message);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setToast(""), TOAST_MS);
+  }, []);
+  const { view, canSave, update, replace } = useNudge(say);
+  const [chosen, openTab] = useTab();
+  const tab = chosen ?? (view?.state.setupDone ? "week" : "setup");
+  const ready = view?.status === "ready";
+
+  return (
+    <div className="mx-auto max-w-lg px-4 pb-28">
+      <header className="flex h-14 items-center justify-between">
+        <span className="font-display text-xl font-semibold tracking-tight text-moss">Nudge</span>
+        <Link href={SIMPLE_PAGE} className="flex h-11 items-center rounded-full border border-moss/50 px-4 text-sm font-medium text-moss hover:bg-moss/5">
+          Just a quick answer
+        </Link>
+      </header>
+
+      <main>
+        {!view && <p className="text-sm text-slate">Loading…</p>}
+        {view?.status === "unreadable" && (
+          <Card>
+            <h1 className="font-display text-xl font-semibold">Your saved numbers can&apos;t be read</h1>
+            <p className="mt-1 text-sm text-slate">Nothing has been deleted. Import a backup to carry on, or start fresh, which replaces them.</p>
+            <div className="mt-3 grid grid-cols-2 items-start gap-3">
+              <ImportButton hasData={false} replace={replace} say={say} />
+              <Button onClick={() => window.confirm("Replace the unreadable data with a fresh start?") && replace(blankState(view.today))}>Start fresh</Button>
+            </div>
+          </Card>
+        )}
+        {ready && tab === "setup" && (
+          <SetupTab state={view.state} today={view.today} canSave={canSave} update={update} replace={replace} say={say} onDone={() => openTab("week")} />
+        )}
+        {ready && tab !== "setup" && (
+          <>
+            <h1 className="font-display text-2xl font-semibold">{tab === "week" ? "This week" : "Plan"}</h1>
+            <p className="mt-2 text-slate">{comingSoon(view.state.setupDone, tab)}</p>
+          </>
+        )}
+      </main>
+
+      {ready && (
+        <nav aria-label="Main" className="fixed inset-x-0 bottom-0 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)]">
+          <div className="mx-auto flex max-w-lg">
+            {TABS.map(({ id, label, Icon }) => (
+              <a
+                key={id}
+                href={`#${id}`}
+                aria-current={tab === id ? "page" : undefined}
+                className={cn("flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs", tab === id ? "font-semibold text-moss" : "text-slate")}
+              >
+                <Icon aria-hidden size={20} />
+                {label}
+              </a>
+            ))}
+          </div>
+        </nav>
+      )}
+
+      <div role="status" className="pointer-events-none fixed inset-x-4 bottom-20 flex justify-center pb-[env(safe-area-inset-bottom)]">
+        {toast && <p className="rounded-md bg-ink px-4 py-2.5 text-sm text-paper">{toast}</p>}
+      </div>
+    </div>
+  );
+}
+
+// Stands in until these tabs are built.
+const comingSoon = (setupDone: boolean, tab: Tab) =>
+  setupDone ? `Setup is saved. The ${tab === "week" ? "This week" : "Plan"} tab is being built next.` : "Finish Setup first.";
