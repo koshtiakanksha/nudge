@@ -137,6 +137,12 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
           Sign in
         </Link>
       </p>
+      <p className="text-sm text-slate">
+        Your numbers never leave this browser.{" "}
+        <Link href="/privacy" className="inline-flex h-11 items-center text-moss underline underline-offset-2">
+          Privacy
+        </Link>
+      </p>
     </>
   );
 }
