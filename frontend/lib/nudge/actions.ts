@@ -1,6 +1,6 @@
 /** Every change the user can make. Each returns a new state and leaves the old one alone. */
 import { add } from "./money";
-import type { Purchase } from "./quick-add";
+import { wordToCorrect, type Purchase } from "./quick-add";
 import { newId, OTHER, type Envelope, type Goal, type LogItem, type NudgeState, type PlannedItem, type RepeatingItem } from "./state";
 import { replanWeek } from "./week";
 
@@ -49,6 +49,18 @@ export function deleteLogItem(state: NudgeState, id: string): NudgeState {
     ...state,
     log: state.log.filter((l) => l !== item),
     balance: affectsBalance(state, item) ? add(state.balance, item.amount) : state.balance,
+  };
+}
+
+/** Corrects a purchase's envelope, and what its word goes to from now on. */
+export function moveLogItem(state: NudgeState, id: string, envelope: string): NudgeState {
+  const item = state.log.find((l) => l.id === id);
+  if (!item || item.kind === "planned") return state;
+  const word = item.kind === "match" ? null : wordToCorrect(state, item.text);
+  return {
+    ...state,
+    log: state.log.map((l) => (l === item ? { ...l, envelope } : l)),
+    learned: word ? { ...state.learned, [word]: envelope } : state.learned,
   };
 }
 

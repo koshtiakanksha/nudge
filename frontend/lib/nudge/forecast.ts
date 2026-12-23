@@ -86,6 +86,19 @@ export interface Forecast extends Simulation {
   line: number[];
 }
 
+/** Run-out day, tightest day and ending balance at a steady weekly spend. */
+export function runwayAt(state: NudgeState, today: string, perWeek: number): RunwayResult {
+  const events = upcoming(state, today);
+  return computeRunway({
+    startDate: today,
+    endDate: planEnd(state, today),
+    moneyNow: state.balance,
+    incomeEvents: events.filter((e) => e.amount > 0),
+    bills: events.filter((e) => e.amount < 0).map((e) => ({ date: e.date, amount: -e.amount })),
+    weeklySpending: perWeek,
+  });
+}
+
 /** Null once the plan's end date has passed. */
 export function forecast(state: NudgeState, today: string): Forecast | null {
   const end = planEnd(state, today);
@@ -101,13 +114,6 @@ export function forecast(state: NudgeState, today: string): Forecast | null {
     beforeSpending += change;
     return toDollars(Math.round((beforeSpending * 7 - expectedCents * (i + 1)) / 7));
   });
-  const runway = computeRunway({
-    startDate: today,
-    endDate: end,
-    moneyNow: state.balance,
-    incomeEvents: events.filter((e) => e.amount > 0),
-    bills: events.filter((e) => e.amount < 0).map((e) => ({ date: e.date, amount: -e.amount })),
-    weeklySpending: toDollars(expectedCents),
-  });
+  const runway = runwayAt(state, today, toDollars(expectedCents));
   return { ...simulate(state.balance, net, usual), usualPerWeek: usual, runway, line };
 }

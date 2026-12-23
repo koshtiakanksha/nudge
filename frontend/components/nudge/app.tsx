@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarDays, LineChart, Settings2 } from "lucide-react";
 import { cn } from "@/lib/format";
 import { blankState } from "@/lib/nudge/state";
+import { PlanTab } from "./plan-tab";
 import { ImportButton, SetupTab } from "./setup-tab";
 import { Button, Card } from "./ui";
 import { useNudge } from "./use-nudge";
@@ -75,19 +76,16 @@ export function NudgeApp() {
         {ready && tab === "setup" && (
           <SetupTab state={view.state} today={view.today} canSave={canSave} update={update} replace={replace} say={say} onDone={() => openTab("week")} />
         )}
-        {ready && tab === "week" && view.state.setupDone && <WeekTab state={view.state} today={view.today} update={update} say={say} />}
-        {ready && tab !== "setup" && (tab === "plan" || !view.state.setupDone) && (
+        {ready && tab !== "setup" && !view.state.setupDone && (
           <>
             <h1 className="font-display text-2xl font-semibold">{tab === "week" ? "This week" : "Plan"}</h1>
-            {view.state.setupDone ? (
-              <p className="mt-2 text-slate">This tab is being built next.</p>
-            ) : (
-              <a href="#setup" className="mt-1 flex h-11 items-center font-medium text-moss underline underline-offset-2">
-                Finish Setup first
-              </a>
-            )}
+            <a href="#setup" className="mt-1 flex h-11 items-center font-medium text-moss underline underline-offset-2">
+              Finish Setup first
+            </a>
           </>
         )}
+        {ready && tab === "week" && view.state.setupDone && <WeekTab state={view.state} today={view.today} update={update} say={say} />}
+        {ready && tab === "plan" && view.state.setupDone && <PlanTab state={view.state} today={view.today} update={update} say={say} />}
       </main>
 
       {ready && (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { stateWith, WED } from "./fixtures";
-import { envelopeFor, guessWhatIf, parsePurchase, wordToLearn } from "./quick-add";
+import { envelopeFor, guessWhatIf, parsePurchase, wordToCorrect, wordToLearn } from "./quick-add";
 
 describe("parsePurchase", () => {
   it.each([
@@ -41,6 +41,10 @@ describe("learned words", () => {
   it("asks when it doesn't know", () => {
     for (const text of ["boots", "constructor", "old"]) expect(envelopeFor(state, text)).toBeNull();
   });
+  it("corrects the word that chose the envelope", () => {
+    expect(wordToCorrect(state, "big walmart run")).toBe("walmart");
+    expect(wordToCorrect(state, "boots sale")).toBe("boots");
+  });
   it("remembers the first word, but not an unnamed purchase", () => {
     expect(wordToLearn("target socks")).toBe("target");
     expect(wordToLearn("purchase")).toBeNull();
@@ -49,14 +53,14 @@ describe("learned words", () => {
 
 describe("guessWhatIf", () => {
   it.each([
-    ["concert 90 in March", 90, "2027-03-15", "out"],
-    ["concert 90 on march 20", 90, "2027-03-20", "out"],
-    ["got 300 refund in Feb", 300, "2027-02-15", "in"],
-    ["get concert tickets 90", 90, null, "out"],
-    ["market 40", 40, null, "out"],
-    ["trip in march", null, "2027-03-15", "out"],
-  ])("reads %s", (input, amount, date, direction) => {
-    expect(guessWhatIf(input, WED)).toEqual({ amount, date, direction });
+    ["concert 90 in March", "Concert", 90, "2027-03-15", "out"],
+    ["concert 90 on march 20", "Concert", 90, "2027-03-20", "out"],
+    ["got 300 refund in Feb", "Got refund", 300, "2027-02-15", "in"],
+    ["get concert tickets 90", "Get concert tickets", 90, null, "out"],
+    ["market 40", "Market", 40, null, "out"],
+    ["trip in march", "Trip", null, "2027-03-15", "out"],
+  ])("reads %s", (input, name, amount, date, direction) => {
+    expect(guessWhatIf(input, WED)).toEqual({ name, amount, date, direction });
   });
   it("keeps this month in this year, even late in the month", () => {
     expect(guessWhatIf("gifts 50 in december", "2026-12-22").date).toBe("2026-12-31");

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { addPlan, answerPlanned, deleteLogItem, logPurchase, matchBank, removeEnvelope } from "./actions";
+import { addPlan, answerPlanned, deleteLogItem, logPurchase, matchBank, moveLogItem, removeEnvelope } from "./actions";
 import { bought, stateWith, WED } from "./fixtures";
+import { envelopeFor } from "./quick-add";
 import { thisWeek } from "./week";
 
 const coffee = { text: "coffee", amount: 5.1, date: WED };
@@ -25,6 +26,22 @@ describe("purchases", () => {
     const state = stateWith();
     logPurchase(state, coffee, "eat");
     expect(state).toEqual(stateWith());
+  });
+});
+
+describe("moveLogItem", () => {
+  it("moves one purchase and changes what its word goes to", () => {
+    const state = stateWith({ log: [bought(WED, "iced coffee", 5), bought(WED, "coffee", 6)] });
+    const moved = moveLogItem(state, state.log[0].id, "fun");
+    expect(moved.log.map((l) => l.envelope)).toEqual(["fun", "eat"]);
+    expect(envelopeFor(moved, "coffee")).toBe("fun");
+    expect(moved.balance).toBe(state.balance);
+  });
+  it("learns nothing from a bank match", () => {
+    const { state } = matchBank(stateWith(), 2970, WED);
+    const moved = moveLogItem(state, state.log[0].id, "groc");
+    expect(moved.log[0].envelope).toBe("groc");
+    expect(moved.learned).toEqual(state.learned);
   });
 });
 

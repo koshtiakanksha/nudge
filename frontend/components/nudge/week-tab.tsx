@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import { cn } from "@/lib/format";
-import { answerPlanned, deleteLogItem, logPurchase, matchBank } from "@/lib/nudge/actions";
+import { answerPlanned, deleteLogItem, logPurchase, matchBank, moveLogItem } from "@/lib/nudge/actions";
 import { shortDay } from "@/lib/nudge/dates";
 import { actualPerWeek, envelopesPerWeek } from "@/lib/nudge/forecast";
 import { envelopeUse } from "@/lib/nudge/insights";
@@ -285,6 +285,7 @@ function BankMatch({ state, today, update, say }: Props) {
 }
 
 function Recent({ state, update, say }: Props) {
+  const [moving, setMoving] = useState<string | null>(null);
   const items = recentItems(state, RECENT);
   if (items.length === 0) return <Card className="text-sm text-slate">Nothing yet. Try &quot;coffee 5&quot; above.</Card>;
   const envelopeName = (id: string) => state.envelopes.find((e) => e.id === id)?.name ?? "Other";
@@ -292,21 +293,54 @@ function Recent({ state, update, say }: Props) {
     <Card className="py-1">
       <ul className="divide-y divide-line">
         {items.map((item) => (
-          <li key={item.id} className="flex items-center gap-3 py-1">
-            <div className="min-w-0 flex-1">
-              <p className="break-words">{item.text}</p>
-              <p className="text-sm text-slate">
-                {item.kind === "planned" ? "Planned" : envelopeName(item.envelope)} · {shortDay(item.date)}
-              </p>
+          <li key={item.id} className="py-1">
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-1 py-1">
+                <p className="break-words">{item.text}</p>
+                <p className="text-sm text-slate">
+                  {item.kind === "planned" ? "Planned" : envelopeName(item.envelope)} · {shortDay(item.date)}
+                </p>
+              </div>
+              {item.kind !== "planned" && (
+                <button
+                  type="button"
+                  aria-expanded={moving === item.id}
+                  aria-label={`Change envelope for ${item.text}`}
+                  onClick={() => setMoving(moving === item.id ? null : item.id)}
+                  className="h-11 shrink-0 text-sm text-moss underline underline-offset-2"
+                >
+                  Change
+                </button>
+              )}
+              <span className="tabular-nums">{item.amount < 0 ? `+${exactMoney(-item.amount)}` : exactMoney(item.amount)}</span>
+              <RemoveButton
+                label={item.text}
+                onClick={() => {
+                  update((s) => deleteLogItem(s, item.id));
+                  say(`Deleted ${item.text}, ${exactMoney(Math.abs(item.amount))}.`);
+                }}
+              />
             </div>
-            <span className="tabular-nums">{item.amount < 0 ? `+${exactMoney(-item.amount)}` : exactMoney(item.amount)}</span>
-            <RemoveButton
-              label={item.text}
-              onClick={() => {
-                update((s) => deleteLogItem(s, item.id));
-                say(`Deleted ${item.text}, ${exactMoney(Math.abs(item.amount))}.`);
-              }}
-            />
+            {moving === item.id && (
+              <div role="group" aria-label={`Envelope for ${item.text}`} className="flex flex-wrap gap-2 pb-2">
+                {state.envelopes.map((envelope) => (
+                  <Button
+                    key={envelope.id}
+                    primary={envelope.id === item.envelope}
+                    aria-pressed={envelope.id === item.envelope}
+                    className="max-w-full truncate rounded-full"
+                    onClick={() => {
+                      setMoving(null);
+                      if (envelope.id === item.envelope) return;
+                      update((s) => moveLogItem(s, item.id, envelope.id));
+                      say(item.kind === "match" ? `Moved to ${envelope.name}.` : `Moved to ${envelope.name}. I'll remember.`);
+                    }}
+                  >
+                    {envelope.name}
+                  </Button>
+                ))}
+              </div>
+            )}
           </li>
         ))}
       </ul>
