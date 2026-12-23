@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { addIncome, bankMoney, editPlan, finishSetup, removeFromPlan, setBankMoney, setCardOwed } from "@/lib/nudge/actions";
-import { isAutomatic } from "@/lib/nudge/categories";
+import { addIncome, bankMoney, editPlan, finishSetup, removeIncome, setBankMoney, setCardOwed } from "@/lib/nudge/actions";
+import { activeIncomes, isAutomatic } from "@/lib/nudge/categories";
 import { isDate, shortDay } from "@/lib/nudge/dates";
 import { saveFile } from "@/lib/nudge/device";
 import { exactMoney } from "@/lib/nudge/money";
@@ -13,10 +13,11 @@ import { addDays } from "@/lib/runway";
 import { parseMoney } from "@/lib/student-plan";
 import { Categories } from "./categories";
 import { HomeScreenGuide } from "./home-screen-guide";
+import { firstDay, inRange, lastDay, oneTimeAdded, oneTimeNote } from "./one-time";
 import { AMOUNT_ERROR, Button, Card, Heading, RemoveButton, SavedAmount, SelectField, TextField } from "./ui";
 import type { Update } from "./use-nudge";
 
-const FREQUENCY: Record<Frequency, string> = { monthly: "Monthly", biweekly: "Every 2 weeks", weekly: "Weekly" };
+const FREQUENCY: Record<Frequency, string> = { monthly: "Monthly", biweekly: "Every 2 weeks", weekly: "Weekly", once: "One time" };
 const MAX_DAYS = 731;
 
 interface Props {
@@ -75,9 +76,9 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
       </Card>
 
       <Heading>Money coming in</Heading>
-      <RepeatingList items={state.incomes} empty="None yet. Add your paycheck or stipend." onRemove={(id) => update((s, day) => removeFromPlan(s, "incomes", id, day))} />
+      <RepeatingList items={activeIncomes(state)} empty="None yet. Add your paycheck or stipend." onRemove={(id) => update((s, day) => removeIncome(s, id, day))} />
 
-      <AddIncome today={today} update={update} say={say} />
+      <AddIncome today={today} end={state.end} update={update} say={say} />
 
       <Heading>Categories</Heading>
       <p className="mb-2 text-sm text-slate">Everything you pay for or put aside: rent, groceries, investing.</p>
@@ -172,7 +173,8 @@ function RepeatingList({ items, empty, onRemove }: { items: RepeatingItem[]; emp
             <div className="min-w-0 flex-1">
               <p className="break-words font-medium">{item.name}</p>
               <p className="text-sm text-slate">
-                {FREQUENCY[item.frequency]} · next {shortDay(item.next)}
+                {FREQUENCY[item.frequency]} · {item.frequency !== "once" && "next "}
+                {shortDay(item.next)}
               </p>
             </div>
             <span>{exactMoney(item.amount)}</span>
@@ -184,15 +186,16 @@ function RepeatingList({ items, empty, onRemove }: { items: RepeatingItem[]; emp
   );
 }
 
-function AddIncome({ today, update, say }: { today: string; update: Update; say: (message: string) => void }) {
+function AddIncome({ today, end, update, say }: { today: string; end: string; update: Update; say: (message: string) => void }) {
   const blank = { name: "", amount: "", frequency: "biweekly" as Frequency, next: "" };
   const [form, setForm] = useState(blank);
   const [tried, setTried] = useState(false);
   const amount = parseMoney(form.amount);
+  const once = form.frequency === "once";
   const errors = {
     name: form.name.trim() ? null : "Add a name.",
     amount: amount ? null : AMOUNT_ERROR,
-    next: isDate(form.next) && form.next > today && form.next <= addDays(today, MAX_DAYS) ? null : "Pick the next date, after today.",
+    next: inRange(form.next, today, once) ? null : once ? "Pick a date within two years." : "Pick the next date, after today.",
   };
   const show = (error: string | null) => (tried ? error : null);
 
@@ -201,7 +204,7 @@ function AddIncome({ today, update, say }: { today: string; update: Update; say:
     if (!amount || errors.name || errors.next) return setTried(true);
     const name = form.name.trim();
     update((s, day) => addIncome(s, makeRepeating(newId(), name, amount, form.frequency, form.next), day));
-    say(`Added ${name}. It fills itself in from now on.`);
+    say(once ? oneTimeAdded(name, form.next, today) : `Added ${name}. It fills itself in from now on.`);
     setForm(blank);
     setTried(false);
   };
@@ -214,8 +217,9 @@ function AddIncome({ today, update, say }: { today: string; update: Update; say:
           <TextField label="Name" placeholder="Paycheck" value={form.name} error={show(errors.name)} onChange={(name) => setForm({ ...form, name })} />
           <TextField label="Amount" inputMode="decimal" maxLength={14} placeholder="0" value={form.amount} error={show(errors.amount)} onChange={(value) => setForm({ ...form, amount: value })} />
           <SelectField label="How often" value={form.frequency} options={FREQUENCY} onChange={(frequency) => setForm({ ...form, frequency })} />
-          <TextField label="Next date" type="date" min={addDays(today, 1)} max={addDays(today, MAX_DAYS)} value={form.next} error={show(errors.next)} onChange={(next) => setForm({ ...form, next })} />
+          <TextField label={once ? "Date" : "Next date"} type="date" min={firstDay(today, once)} max={lastDay(today)} value={form.next} error={show(errors.next)} onChange={(next) => setForm({ ...form, next })} />
         </div>
+        {once && <p className="mt-2 text-sm text-slate">{oneTimeNote(form.next, today, end)}</p>}
         <Button type="submit" className="mt-3 w-full">
           Add income
         </Button>

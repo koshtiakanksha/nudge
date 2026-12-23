@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/format";
-import { monthName, type YearView } from "@/lib/nudge/history";
+import { monthName, type YearMonth, type YearView } from "@/lib/nudge/history";
 import { exactMoney, money } from "@/lib/nudge/money";
 
 // Checked for color blindness side by side, and for contrast on the card. Gray is for Other.
@@ -10,6 +10,11 @@ const COLORS = ["#1f8a6d", "#d0602a", "#3a72c4", "#b07d00", "#8d4fc0", "#c94a7c"
 const OTHER_COLOR = "#8a918c";
 const SAVED_COLOR = "#16231E";
 const colorOf = (index: number, id: string) => (id === "other" ? OTHER_COLOR : COLORS[index]);
+
+function summary({ earned, spent, saved, left }: YearMonth, show: (amount: number) => string): string {
+  const both = `${show(spent)} spent, ${show(saved)} saved`;
+  return earned === null || left === null ? both : `${show(earned)} in, ${both}, ${show(left)} left over`;
+}
 
 /** Twelve bars of spending, split by category, each with a thin bar beside it for what was saved. Tapping one opens that month. */
 export function YearChart({ view, onOpen }: { view: YearView; onOpen: (month: string) => void }) {
@@ -26,7 +31,7 @@ export function YearChart({ view, onOpen }: { view: YearView; onOpen: (month: st
   return (
     <figure>
       <p aria-hidden className="min-h-10 text-sm">
-        {month ? `${monthName(month.month)}: ${money(month.spent)} spent${hasSaving ? `, ${money(month.saved)} saved` : ""}${parts ? ` · ${parts}` : ""}` : "Tap a month to open it."}
+        {month ? `${monthName(month.month)}: ${summary(month, money)}${parts ? ` · ${parts}` : ""}` : "Tap a month to open it."}
       </p>
       <div className="mt-3 flex">
         <div aria-hidden className="relative h-44 w-11 shrink-0 text-xs text-slate">
@@ -48,7 +53,7 @@ export function YearChart({ view, onOpen }: { view: YearView; onOpen: (month: st
                 <button
                   type="button"
                   disabled={m.future}
-                  aria-label={`${monthName(m.month)}, ${m.source ? `${exactMoney(m.spent)} spent, ${exactMoney(m.saved)} saved` : m.future ? "not here yet" : "nothing added"}`}
+                  aria-label={`${monthName(m.month)}, ${m.source ? summary(m, exactMoney) : m.future ? "not here yet" : "nothing added"}`}
                   onClick={() => onOpen(m.month)}
                   onPointerEnter={(e) => e.pointerType === "mouse" && setPointed(m.month)}
                   onPointerLeave={() => setPointed(null)}

@@ -2,15 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/format";
-import { addGoal, addPlan, dismissMonthly, removeFromPlan, saveCategory } from "@/lib/nudge/actions";
+import { addGoal, dismissMonthly, removeGoal, saveCategory } from "@/lib/nudge/actions";
 import { isDate, shortDay } from "@/lib/nudge/dates";
 import { forecast } from "@/lib/nudge/forecast";
 import { insights } from "@/lib/nudge/insights";
 import { exactMoney, money } from "@/lib/nudge/money";
-import { balanceText, planHeadline, setAsidePerWeek, weekRows, comingUpText } from "@/lib/nudge/plan-view";
-import { guessComingUp } from "@/lib/nudge/quick-add";
+import { balanceText, planHeadline, setAsidePerWeek, weekRows } from "@/lib/nudge/plan-view";
 import { planEnd } from "@/lib/nudge/schedule";
-import { newId, type NudgeState, type PlannedItem } from "@/lib/nudge/state";
+import { newId, type NudgeState } from "@/lib/nudge/state";
 import { addDays } from "@/lib/runway";
 import { parseMoney } from "@/lib/student-plan";
 import { ForecastChart } from "./forecast-chart";
@@ -67,11 +66,14 @@ export function PlanTab(props: Props) {
       <Insights {...props} />
       <Heading>Goals</Heading>
       <Goals {...props} />
-      <Heading>Coming up</Heading>
-      <p className="mb-2 text-sm text-slate">One-off costs and income, like a concert or a refund.</p>
-      <ComingUp {...props} />
       <Heading>Week by week</Heading>
       <p className="mb-2 text-sm text-slate">Spend up to this each week to keep your {money(state.cushion)} cushion.</p>
+      <p className="mb-2 text-sm text-slate">
+        A concert or a refund coming?{" "}
+        <a href="#setup" className="inline-flex min-h-11 items-center text-moss underline underline-offset-2">
+          Add it in Setup as One time
+        </a>
+      </p>
       <Card className="py-1">
         <ul className="divide-y divide-line">
           {weekRows(state, today, WEEKS).map((row, i) => (
@@ -158,7 +160,7 @@ function Goals({ state, today, update, say }: Props) {
                 </p>
               </div>
               <span>{exactMoney(goal.amount)}</span>
-              <RemoveButton label={goal.name} onClick={() => update((s, day) => removeFromPlan(s, "goals", goal.id, day))} />
+              <RemoveButton label={goal.name} onClick={() => update((s, day) => removeGoal(s, goal.id, day))} />
             </li>
           ))}
         </ul>
@@ -169,99 +171,6 @@ function Goals({ state, today, update, say }: Props) {
         <TextField label="By" type="date" min={addDays(today, 1)} max={planEnd(state, today)} value={form.date} error={tried ? wrongDate : null} onChange={(date) => setForm({ ...form, date })} />
         <Button type="submit" className="mt-6">
           Add goal
-        </Button>
-      </form>
-    </Card>
-  );
-}
-
-function ComingUp({ state, today, update, say }: Props) {
-  const blank = { text: "", amount: "", date: "", direction: "out" as PlannedItem["direction"] };
-  const [form, setForm] = useState(blank);
-  // Once a field is changed by hand, typing in the sentence leaves it alone.
-  const [byHand, setByHand] = useState({ amount: false, date: false, direction: false });
-  const [tried, setTried] = useState(false);
-  const amount = parseMoney(form.amount);
-  const wrongDate = dateError(form.date, state, today);
-  const change = (field: "amount" | "date" | "direction", value: string) => {
-    setForm({ ...form, [field]: value });
-    setByHand({ ...byHand, [field]: true });
-  };
-  const type = (text: string) => {
-    const guess = guessComingUp(text, today);
-    setForm({
-      text,
-      amount: byHand.amount ? form.amount : guess.amount === null ? "" : String(guess.amount),
-      date: byHand.date ? form.date : guess.date ?? "",
-      direction: byHand.direction ? form.direction : guess.direction,
-    });
-  };
-
-  const plan: PlannedItem | null =
-    amount && !wrongDate ? { id: "preview", name: guessComingUp(form.text, today).name || "Plan", amount, direction: form.direction, date: form.date } : null;
-  const add = (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!plan) return setTried(true);
-    update((s, day) => addPlan(s, { ...plan, id: newId() }, day));
-    say(`Added ${plan.name} to your plan.`);
-    setForm(blank);
-    setByHand({ amount: false, date: false, direction: false });
-    setTried(false);
-  };
-
-  return (
-    <Card>
-      {state.plans.length > 0 && (
-        <ul className="mb-3 divide-y divide-line">
-          {state.plans.map((item) => (
-            <li key={item.id} className="flex items-center gap-3 py-1">
-              <div className="min-w-0 flex-1">
-                <p className="break-words font-medium">{item.name}</p>
-                <p className="text-sm text-slate">{item.date <= today ? "Waiting for your answer on This week" : shortDay(item.date)}</p>
-              </div>
-              <span>
-                {item.direction === "in" ? "+" : "−"}
-                {exactMoney(item.amount)}
-              </span>
-              <RemoveButton label={item.name} onClick={() => update((s, day) => removeFromPlan(s, "plans", item.id, day))} />
-            </li>
-          ))}
-        </ul>
-      )}
-      <form onSubmit={add} noValidate>
-        <TextField label="What's coming up" placeholder="concert 90 in March" maxLength={60} value={form.text} onChange={type} />
-        <fieldset className="mt-3 grid grid-cols-2 gap-3">
-          <legend className="sr-only">Spending or money in</legend>
-          {(["out", "in"] as const).map((direction) => (
-            <label
-              key={direction}
-              className={cn(
-                "flex h-11 cursor-pointer items-center justify-center rounded-md border font-medium focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-moss",
-                form.direction === direction ? "border-moss bg-moss text-paper" : "border-moss/50 text-moss"
-              )}
-            >
-              <input type="radio" name="direction" className="sr-only" checked={form.direction === direction} onChange={() => change("direction", direction)} />
-              {direction === "out" ? "Spending" : "Money in"}
-            </label>
-          ))}
-        </fieldset>
-        <div className="mt-3 grid grid-cols-2 gap-3">
-          <TextField label="How much" inputMode="decimal" maxLength={14} placeholder="0" value={form.amount} error={tried && !amount ? AMOUNT_ERROR : null} onChange={(value) => change("amount", value)} />
-          <TextField
-            label="When"
-            type="date"
-            min={addDays(today, 1)}
-            max={planEnd(state, today)}
-            value={form.date}
-            error={tried || form.date ? wrongDate : null}
-            onChange={(date) => change("date", date)}
-          />
-        </div>
-        <p aria-live="polite" className="mt-3 text-sm">
-          {plan && comingUpText(state, plan, today)}
-        </p>
-        <Button primary type="submit" className="mt-3 w-full">
-          Add to plan
         </Button>
       </form>
     </Card>

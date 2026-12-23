@@ -3,16 +3,15 @@
 import { useState } from "react";
 import { removeCategory, saveCategory } from "@/lib/nudge/actions";
 import { activeCategories } from "@/lib/nudge/categories";
-import { isDate, shortDay } from "@/lib/nudge/dates";
+import { shortDay } from "@/lib/nudge/dates";
 import { exactMoney } from "@/lib/nudge/money";
 import { makeBill } from "@/lib/nudge/schedule";
 import { newId, OTHER, type Category, type NudgeState, type Per } from "@/lib/nudge/state";
-import { addDays } from "@/lib/runway";
 import { parseMoney } from "@/lib/student-plan";
+import { firstDay, inRange, lastDay, oneTimeAdded, oneTimeNote } from "./one-time";
 import { AMOUNT_ERROR, Button, Card, PER_TEXT, SelectField, TextField } from "./ui";
 import type { Update } from "./use-nudge";
 
-const MAX_DAYS = 731;
 const NEW = "new";
 
 interface Props {
@@ -25,7 +24,7 @@ interface Props {
 /** One list for everything money goes to. Tap one to change it. */
 export function Categories({ state, today, update, say }: Props) {
   const [open, setOpen] = useState<string | null>(null);
-  const form = (category: Category | null) => <CategoryForm category={category} today={today} update={update} say={say} close={() => setOpen(null)} />;
+  const form = (category: Category | null) => <CategoryForm category={category} today={today} end={state.end} update={update} say={say} close={() => setOpen(null)} />;
   return (
     <>
       <Card className="py-1">
@@ -43,7 +42,7 @@ export function Categories({ state, today, update, say }: Props) {
                   <span className="block text-sm text-slate">{describe(category)}</span>
                 </span>
                 <span className="shrink-0">
-                  {exactMoney(category.amount)} <span className="text-sm text-slate">/{PER_TEXT[category.per]}</span>
+                  {exactMoney(category.amount)} <span className="text-sm text-slate">{category.per !== "once" && "/"}{PER_TEXT[category.per]}</span>
                 </span>
               </button>
               {open === category.id && form(category)}
@@ -70,7 +69,7 @@ function describe({ type, next }: Category): string {
   return type === "saving" ? `Saves itself ${shortDay(next)}` : `Pays itself ${shortDay(next)}`;
 }
 
-export function CategoryForm({ category, today, update, say, close }: Omit<Props, "state"> & { category: Category | null; close: () => void }) {
+export function CategoryForm({ category, today, end, update, say, close }: Omit<Props, "state"> & { end: string; category: Category | null; close: () => void }) {
   const [name, setName] = useState(category?.name ?? "");
   const [amountText, setAmountText] = useState(category ? String(category.amount) : "");
   const [per, setPer] = useState<Per>(category?.per ?? "month");
@@ -79,12 +78,15 @@ export function CategoryForm({ category, today, update, say, close }: Omit<Props
   const [tried, setTried] = useState(false);
   const amount = parseMoney(amountText);
   const isOther = category?.id === OTHER;
-  const wrongDate = next === "" || (isDate(next) && next > today && next <= addDays(today, MAX_DAYS)) ? null : "Pick a date after today, or clear it.";
-  const wrongPer = per === "biweekly" && next === "" ? "Pick week or month, or add a due date." : null;
+  const once = per === "once";
+  // Something that repeats can't become history. It has to be added as one-time from the start.
+  const pastAllowed = once && (!category || category.per === "once");
+  const wrongDate = (next === "" && !once) || inRange(next, today, pastAllowed) ? null : pastAllowed ? "Pick a date within two years." : once ? "Pick a date after today." : "Pick a date after today, or clear it.";
+  const wrongPer = per === "biweekly" && next === "" ? "Add a due date, or pick another." : null;
 
   const save = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!name.trim() || amount === null || wrongDate || wrongPer) return setTried(true);
+    if (!name.trim() || amount === null || (once && !amount) || wrongDate || wrongPer) return setTried(true);
     const id = category?.id ?? newId();
     const sameDates = category?.next === next && category.per === per;
     const saved: Category =
@@ -93,19 +95,19 @@ export function CategoryForm({ category, today, update, say, close }: Omit<Props
         : // An unchanged date keeps its day, so the 31st stays the 31st after February.
           { ...makeBill(id, name.trim(), amount, per, next, type), ...(sameDates && category.dayOfMonth ? { dayOfMonth: category.dayOfMonth } : {}) };
     update((s, day) => saveCategory(s, saved, day));
-    say(category ? `Saved ${saved.name}.` : `Added ${saved.name}.`);
+    say(once ? oneTimeAdded(saved.name, next, today) : category ? `Saved ${saved.name}.` : `Added ${saved.name}.`);
     close();
   };
 
   return (
     <form onSubmit={save} noValidate aria-label={category ? `Edit ${category.name}` : "New category"} className="grid grid-cols-2 gap-3 pb-3">
       <TextField label="Name" placeholder="Electricity" value={name} error={tried && !name.trim() ? "Add a name." : null} onChange={setName} />
-      <TextField label="Amount" inputMode="decimal" maxLength={14} placeholder="0" value={amountText} error={tried && amount === null ? AMOUNT_ERROR : null} onChange={setAmountText} />
+      <TextField label="Amount" inputMode="decimal" maxLength={14} placeholder="0" value={amountText} error={tried && (amount === null || (once && !amount)) ? AMOUNT_ERROR : null} onChange={setAmountText} />
       <div>
         <SelectField
-          label="Per"
+          label="How often"
           value={per}
-          options={{ week: "Week", month: "Month", ...(category?.per === "biweekly" ? { biweekly: "2 weeks" } : {}) } as Record<Per, string>}
+          options={{ week: "Every week", month: "Every month", ...(isOther ? {} : { once: "One time" }), ...(category?.per === "biweekly" ? { biweekly: "Every 2 weeks" } : {}) } as Record<Per, string>}
           onChange={setPer}
         />
         {tried && wrongPer && <p className="mt-1 text-sm text-clay">{wrongPer}</p>}
@@ -114,9 +116,9 @@ export function CategoryForm({ category, today, update, say, close }: Omit<Props
         <>
           <SelectField label="Type" value={type} options={{ spending: "Spending", saving: "Saving" }} onChange={setType} />
           <div className="col-span-2">
-            <TextField label="Due date (optional)" type="date" min={addDays(today, 1)} max={addDays(today, MAX_DAYS)} value={next} error={tried ? wrongDate : null} onChange={setNext} />
+            <TextField label={once ? "Date" : "Due date (optional)"} type="date" min={firstDay(today, pastAllowed)} max={lastDay(today)} value={next} error={tried ? wrongDate : null} onChange={setNext} />
             <p className="mt-1 text-sm text-slate">
-              {next
+              {once ? oneTimeNote(next, today, end) : next
                 ? "It pays itself on this day. If the amount varies, put an estimate and fix it after, under Recent on This week."
                 : type === "saving"
                   ? "Without one, add it yourself when you save, like a purchase."

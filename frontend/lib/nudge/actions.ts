@@ -2,13 +2,14 @@
 import { affectsPlan, kindIn, withKind } from "./categories";
 import { add } from "./money";
 import { learn, nameToLearn, type Purchase } from "./quick-add";
-import { isEveryday, newId, OTHER, type Category, type Goal, type LogItem, type NudgeState, type PlannedItem, type RepeatingItem } from "./state";
+import { catchUp, finished } from "./schedule";
+import { isEveryday, newId, OTHER, type Category, type Goal, type LogItem, type NudgeState, type RepeatingItem } from "./state";
 import { replanWeek } from "./week";
 
 const findCategory = (state: NudgeState, id: string) => state.categories.find((c) => c.id === id);
 
-/** Purchases from before setup were already out of the starting balance. */
-const affectsBalance = (state: NudgeState, item: LogItem) => state.startedOn === null || item.date >= state.startedOn;
+/** The balance already includes anything from before setup, or added with a date in the past. */
+const affectsBalance = (state: NudgeState, item: LogItem) => !item.historyOnly && (state.startedOn === null || item.date >= state.startedOn);
 
 export function finishSetup(state: NudgeState, today: string): NudgeState {
   return replanWeek({ ...state, setupDone: true, startedOn: today }, today);
@@ -17,7 +18,7 @@ export function finishSetup(state: NudgeState, today: string): NudgeState {
 /** For edits to the plan itself, which set this week's amount again. */
 export function editPlan(
   state: NudgeState,
-  changes: Partial<Pick<NudgeState, "balance" | "end" | "cushion" | "incomes" | "goals" | "plans">>,
+  changes: Partial<Pick<NudgeState, "balance" | "end" | "cushion" | "incomes" | "goals">>,
   today: string
 ): NudgeState {
   return replanWeek({ ...state, ...changes }, today);
@@ -33,14 +34,25 @@ export const setBankMoney = (state: NudgeState, bank: number, today: string) =>
 export const setCardOwed = (state: NudgeState, cardOwed: number | null, today: string) =>
   editPlan({ ...state, cardOwed }, { balance: add(bankMoney(state), -(cardOwed ?? 0)) }, today);
 
-export const addIncome = (state: NudgeState, income: RepeatingItem, today: string) => editPlan(state, { incomes: [...state.incomes, income] }, today);
-export const addGoal = (state: NudgeState, goal: Goal, today: string) => editPlan(state, { goals: [...state.goals, goal] }, today);
-export const addPlan = (state: NudgeState, plan: PlannedItem, today: string) => editPlan(state, { plans: [...state.plans, plan] }, today);
-
-export function removeFromPlan(state: NudgeState, list: "incomes" | "goals" | "plans", id: string, today: string): NudgeState {
-  const items: { id: string }[] = state[list];
-  return editPlan(state, { [list]: items.filter((item) => item.id !== id) }, today);
+/** A one-time income in the past only goes in History. */
+export function addIncome(state: NudgeState, income: RepeatingItem, today: string): NudgeState {
+  if (income.frequency === "once" && income.next < today) {
+    const item: LogItem = { id: newId(), date: income.next, text: income.name, amount: -income.amount, category: OTHER, kind: "income", source: income.id, historyOnly: true };
+    return { ...state, incomes: [...state.incomes, { ...income, removed: true }], log: [...state.log, item] };
+  }
+  const next = { ...state, incomes: [...state.incomes, income] };
+  return replanWeek(catchUp(next, today).state, today); // one dated today arrives now
 }
+
+/** If any of it ever arrived or was typed in, History still shows it. */
+export function removeIncome(state: NudgeState, id: string, today: string): NudgeState {
+  const used = state.log.some((l) => l.source === id) || state.history.some((past) => past.income?.[id]);
+  const incomes = used ? state.incomes.map((i) => (i.id === id ? { ...i, removed: true as const } : i)) : state.incomes.filter((i) => i.id !== id);
+  return editPlan(state, { incomes }, today);
+}
+
+export const addGoal = (state: NudgeState, goal: Goal, today: string) => editPlan(state, { goals: [...state.goals, goal] }, today);
+export const removeGoal = (state: NudgeState, id: string, today: string) => editPlan(state, { goals: state.goals.filter((g) => g.id !== id) }, today);
 
 // --- Purchases ------------------------------------------------------------------
 
@@ -90,7 +102,7 @@ export function deleteLogItem(state: NudgeState, id: string, today: string): Nud
     balance: affectsBalance(state, item) ? add(state.balance, item.amount) : state.balance,
   };
   // Everyday spending is already added back when the week is worked out. Other money changes the plan.
-  return isEveryday(item) ? next : replanWeek(next, today);
+  return isEveryday(item) || item.historyOnly ? next : replanWeek(next, today);
 }
 
 /** Payments a category made itself belong to it, and planned or extra money has no category. */
@@ -113,6 +125,7 @@ export function editLogItem(state: NudgeState, id: string, changes: Pick<LogItem
     log: state.log.map((l) => (l === item ? edited : l)),
     learned: name ? learn(state.learned, name, edited.category) : state.learned,
   };
+  if (item.historyOnly) return next;
   // Moving a purchase in or out of this week changes what the week started with.
   const start = state.week?.start ?? today;
   const changedWeek = item.date < start !== edited.date < start;
@@ -120,21 +133,14 @@ export function editLogItem(state: NudgeState, id: string, changes: Pick<LogItem
 }
 
 /**
- * Answers "Did this happen?". Yes takes it off (or adds it to) the balance. No
- * drops it, which is also right if it was already logged as a purchase.
+ * Answers "Did this happen?". Yes takes the goal off the balance. No drops it,
+ * which is also right if it was already logged as a purchase.
  */
-export function answerPlanned(state: NudgeState, list: "goals" | "plans", id: string, happened: boolean, today: string): NudgeState {
-  const item = list === "goals" ? state.goals.find((g) => g.id === id) : state.plans.find((p) => p.id === id);
-  if (!item) return state;
-  const amount = "direction" in item && item.direction === "in" ? -item.amount : item.amount;
-  const paid: NudgeState = happened
-    ? {
-        ...state,
-        balance: add(state.balance, -amount),
-        log: [...state.log, { id: newId(), date: today, text: item.name, amount, category: OTHER, kind: "planned" }],
-      }
-    : state;
-  return removeFromPlan(paid, list, id, today);
+export function answerGoal(state: NudgeState, id: string, happened: boolean, today: string): NudgeState {
+  const goal = state.goals.find((g) => g.id === id);
+  if (!goal) return state;
+  const item: LogItem = { id: newId(), date: today, text: goal.name, amount: goal.amount, category: OTHER, kind: "planned" };
+  return removeGoal(happened ? { ...state, balance: add(state.balance, -goal.amount), log: [...state.log, item] } : state, id, today);
 }
 
 // --- Bank match -----------------------------------------------------------------
@@ -155,17 +161,28 @@ export function matchBank(state: NudgeState, bank: number, today: string, cardOw
 
 // --- Categories -----------------------------------------------------------------
 
-/** Adds a category, or replaces the one with the same id. Everyday budgets guide spending but don't change what's safe. */
+/**
+ * Adds a category, or replaces the one with the same id. Everyday budgets guide
+ * spending but don't change what's safe. A one-time one in the past only goes in
+ * History.
+ */
 export function saveCategory(state: NudgeState, category: Category, today: string): NudgeState {
   const before = findCategory(state, category.id);
+  const past = category.per === "once" && category.next !== undefined && category.next < today;
+  const saved = past ? finished(category) : category;
   const others = state.categories.filter((c) => c.id !== OTHER);
   const next: NudgeState = {
     ...state,
-    categories: before ? state.categories.map((c) => (c === before ? category : c)) : [...others, category, ...state.categories.filter((c) => c.id === OTHER)],
+    categories: before ? state.categories.map((c) => (c === before ? saved : c)) : [...others, saved, ...state.categories.filter((c) => c.id === OTHER)],
     // Switching between spending and saving takes what's already logged with it.
     log: before && before.type !== category.type ? state.log.map((l) => (l.category === category.id ? withKind(l, kindIn(category, l.kind)) : l)) : state.log,
   };
-  return affectsPlan(category) || (before && affectsPlan(before)) ? replanWeek(next, today) : next;
+  if (past) {
+    const item: LogItem = { id: newId(), date: category.next!, text: category.name, amount: category.amount, category: category.id, kind: "bill", historyOnly: true };
+    next.log = [...next.log, item];
+    return before && affectsPlan(before) ? replanWeek(next, today) : next;
+  }
+  return affectsPlan(category) || (before && affectsPlan(before)) ? replanWeek(catchUp(next, today).state, today) : next; // one dated today is paid now
 }
 
 /** Takes a category off the list. If anything was logged or typed in it, History still shows it. Other can't be removed. */
@@ -173,10 +190,9 @@ export function removeCategory(state: NudgeState, id: string, today: string): Nu
   const category = findCategory(state, id);
   if (!category || id === OTHER) return state;
   const used = state.log.some((l) => l.category === id) || state.history.some((past) => past.totals[id]);
-  const { next: _next, dayOfMonth: _day, ...rest } = category;
   const next: NudgeState = {
     ...state,
-    categories: used ? state.categories.map((c) => (c === category ? { ...rest, removed: true } : c)) : state.categories.filter((c) => c !== category),
+    categories: used ? state.categories.map((c) => (c === category ? finished(c) : c)) : state.categories.filter((c) => c !== category),
     learned: Object.fromEntries(Object.entries(state.learned).filter(([, to]) => to !== id)),
   };
   return affectsPlan(category) ? replanWeek(next, today) : next;

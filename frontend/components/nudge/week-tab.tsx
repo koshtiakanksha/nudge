@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import { cn } from "@/lib/format";
-import { answerPlanned, canMove, deleteLogItem, editLogItem, logIncome, logPurchase, logUnsorted, matchBank, sortItem, toSort } from "@/lib/nudge/actions";
+import { answerGoal, canMove, deleteLogItem, editLogItem, logIncome, logPurchase, logUnsorted, matchBank, sortItem, toSort } from "@/lib/nudge/actions";
 import { loggable } from "@/lib/nudge/categories";
 import { earlier, isDate, shortDay } from "@/lib/nudge/dates";
 import { actualPerWeek, budgetPerWeek } from "@/lib/nudge/forecast";
@@ -10,7 +10,7 @@ import { categoryUse } from "@/lib/nudge/insights";
 import { add, exactMoney, money } from "@/lib/nudge/money";
 import { categoryFor, nameToLearn, OLDEST_DAYS, parsePurchase, recognize, UNNAMED, usedBefore, type Purchase } from "@/lib/nudge/quick-add";
 import { awaitingAnswer } from "@/lib/nudge/schedule";
-import { backupDue, type Category, type LogItem, type NudgeState } from "@/lib/nudge/state";
+import { backupDue, type Category, type Goal, type LogItem, type NudgeState } from "@/lib/nudge/state";
 import { thisWeek } from "@/lib/nudge/week";
 import { goEasyText, hero, loggedText, matchText, readAs, reasonFor, recentItems } from "@/lib/nudge/week-view";
 import { addDays } from "@/lib/runway";
@@ -33,7 +33,7 @@ export function WeekTab(props: Props) {
     <>
       <h1 className="sr-only">This week</h1>
       <LeftToSpend {...props} />
-      <PlannedQuestions {...props} />
+      <GoalQuestions {...props} />
       <QuickAdd {...props} />
       <ToSort {...props} />
       <BackupReminder {...props} />
@@ -110,35 +110,27 @@ function Line({ label, amount }: { label: string; amount: string }) {
   );
 }
 
-/** Goals and Coming up items whose day has come. Their money is held until answered. */
-function PlannedQuestions({ state, today, update, say }: Props) {
-  const { goals, plans } = awaitingAnswer(state, today);
-  const items = [
-    ...goals.map((g) => ({ ...g, list: "goals" as const, moneyIn: false })),
-    ...plans.map((p) => ({ ...p, list: "plans" as const, moneyIn: p.direction === "in" })),
-  ];
-  if (items.length === 0) return null;
-  const answer = (item: (typeof items)[number], happened: boolean) => {
-    update((s, day) => answerPlanned(s, item.list, item.id, happened, day));
-    const amount = exactMoney(item.amount);
-    say(!happened ? `Dropped ${item.name} from your plan.` : item.moneyIn ? `Added ${amount} to your balance.` : `Took ${amount} off your balance.`);
+/** Goals whose day has come. Their money is held until answered. */
+function GoalQuestions({ state, today, update, say }: Props) {
+  const answer = (goal: Goal, happened: boolean) => {
+    update((s, day) => answerGoal(s, goal.id, happened, day));
+    say(happened ? `Took ${exactMoney(goal.amount)} off your balance.` : `Dropped ${goal.name} from your plan.`);
   };
   return (
     <>
-      {items.map((item) => (
-        <Card key={item.id} className="mt-3">
+      {awaitingAnswer(state, today).map((goal) => (
+        <Card key={goal.id} className="mt-3">
           <p className="font-medium">Did this happen?</p>
           <p className="break-words text-sm text-slate">
-            {item.name} · {item.moneyIn ? "+" : ""}
-            {exactMoney(item.amount)} · {shortDay(item.date)}
+            {goal.name} · {exactMoney(goal.amount)} · {shortDay(goal.date)}
           </p>
           <div className="mt-3 grid grid-cols-2 gap-3">
-            <Button primary onClick={() => answer(item, true)}>
+            <Button primary onClick={() => answer(goal, true)}>
               Yes
             </Button>
-            <Button onClick={() => answer(item, false)}>No</Button>
+            <Button onClick={() => answer(goal, false)}>No</Button>
           </div>
-          {!item.moneyIn && <p className="mt-2 text-sm text-slate">Already added it as a purchase? Choose No, so it isn&apos;t counted twice.</p>}
+          <p className="mt-2 text-sm text-slate">Already added it as a purchase? Choose No, so it isn&apos;t counted twice.</p>
         </Card>
       ))}
     </>
@@ -394,7 +386,8 @@ function Recent({ state, today, update, say }: Props) {
   const label = (item: LogItem) => {
     if (item.unsorted) return "To sort";
     if (item.kind === "planned") return "Planned";
-    if (item.kind === "income") return "Extra money";
+    if (item.historyOnly) return "History only";
+    if (item.kind === "income") return item.source ? "Added automatically" : "Extra money";
     const category = categoryOf(item);
     if (item.kind === "bill") return category?.type === "saving" ? "Saved automatically" : "Paid automatically";
     return category?.name ?? "Other";

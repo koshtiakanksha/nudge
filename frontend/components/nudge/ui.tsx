@@ -19,7 +19,7 @@ export function Heading({ children }: { children: React.ReactNode }) {
   return <h2 className="mb-2 mt-6 font-display text-lg font-semibold">{children}</h2>;
 }
 
-export const PER_TEXT: Record<Per, string> = { week: "week", biweekly: "2 weeks", month: "month" };
+export const PER_TEXT: Record<Per, string> = { week: "week", biweekly: "2 weeks", month: "month", once: "one time" };
 
 /** How much of an amount is used. Full and orange when it's over. */
 export function Meter({ used, of, over }: { used: number; of: number; over: boolean }) {

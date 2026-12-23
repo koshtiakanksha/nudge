@@ -24,8 +24,8 @@ export function monthName(month: string): string {
 const typedMonth = (state: NudgeState, month: string) => state.history.find((past) => past.month === month);
 
 /** Adds a month, or replaces it if it's already there. */
-export function savePastMonth(state: NudgeState, month: string, totals: Record<string, number>): NudgeState {
-  const past: PastMonth = { month, totals };
+export function savePastMonth(state: NudgeState, month: string, totals: Record<string, number>, income?: Record<string, number>): NudgeState {
+  const past: PastMonth = { month, totals, ...(income ? { income } : {}) };
   return { ...state, history: [...state.history.filter((p) => p.month !== month), past].sort((a, b) => a.month.localeCompare(b.month)) };
 }
 
@@ -41,26 +41,47 @@ export function monthsToAdd(state: NudgeState, today: string): string[] {
 
 // --- One month --------------------------------------------------------------------
 
-/** Everything paid from a category. Goals, Coming up items and extra money aren't in one. */
-const inCategory = (item: LogItem) => item.kind !== "planned" && item.kind !== "income";
-const loggedIn = (state: NudgeState, month: string): LogItem[] => state.log.filter((l) => inCategory(l) && monthOf(l.date) === month);
+const loggedIn = (state: NudgeState, month: string): LogItem[] => state.log.filter((l) => monthOf(l.date) === month);
+const isIncome = (item: LogItem) => item.kind === "income" || (item.kind === "planned" && item.amount < 0);
+const isGoal = (item: LogItem) => item.kind === "planned" && item.amount >= 0;
 
 export interface MonthSpending {
   /** Typed totals stand for the whole month, so they replace anything logged in it. */
   source: "typed" | "logged" | null;
+  /** Money in. Null if it isn't known, because the month was typed without any. */
+  earned: number | null;
   spent: number;
   saved: number;
+  /** Goals paid for. Part of what was spent. */
+  goals: number;
+  /** What's left of the money in after spending and saving. Negative if more went out. */
+  left: number | null;
   byCategory: Record<string, number>;
+  /** By income, with anything else under Other. */
+  byIncome: Record<string, number>;
 }
 
 export function monthSpending(state: NudgeState, month: string): MonthSpending {
   const typed = typedMonth(state, month);
   const items = loggedIn(state, month);
-  const byCategory = Object.fromEntries(
-    state.categories.map((c) => [c.id, typed ? typed.totals[c.id] ?? 0 : add(...items.filter((l) => l.category === c.id).map((l) => l.amount))])
-  );
+  const total = (list: LogItem[]) => add(...list.map((l) => l.amount));
+  /** One-time items added with a past date aren't in the typed totals, unless they were typed there too. */
+  const sum = (typedTotals: Record<string, number> | undefined, id: string, list: LogItem[]) =>
+    typedTotals ? typedTotals[id] ?? Math.abs(total(list.filter((l) => l.historyOnly))) : total(list);
+
+  const paid = items.filter((l) => !isIncome(l) && !isGoal(l));
+  const byCategory = Object.fromEntries(state.categories.map((c) => [c.id, sum(typed?.totals, c.id, paid.filter((l) => l.category === c.id))]));
+  const income = items.filter(isIncome).map((l) => ({ ...l, amount: -l.amount }));
+  const byIncome = Object.fromEntries([...state.incomes.map((i) => i.id), OTHER].map((id) => [id, sum(typed?.income, id, income.filter((l) => (l.source ?? OTHER) === id))]));
+
+  const source = typed ? "typed" : items.length > 0 ? "logged" : null;
   const totalOf = (type: Category["type"]) => add(...state.categories.filter((c) => c.type === type).map((c) => byCategory[c.id]));
-  return { source: typed ? "typed" : items.length > 0 ? "logged" : null, spent: totalOf("spending"), saved: totalOf("saving"), byCategory };
+  const goals = total(items.filter(isGoal));
+  const spent = add(totalOf("spending"), goals);
+  const saved = totalOf("saving");
+  const known = source === "logged" || typed?.income || income.length > 0;
+  const earned = known ? add(...Object.values(byIncome)) : null;
+  return { source, earned, spent, saved, goals, left: earned === null ? null : add(earned, -spent, -saved), byCategory, byIncome };
 }
 
 export interface CategoryMonth {
@@ -71,6 +92,7 @@ export interface CategoryMonth {
 }
 
 export interface MonthView extends MonthSpending {
+  income: { id: string; name: string; amount: number }[];
   spending: CategoryMonth[];
   saving: CategoryMonth[];
   repeats: { name: string; times: number; total: number }[];
@@ -85,7 +107,7 @@ export function monthView(state: NudgeState, month: string): MonthView {
   }
   const rows = (type: Category["type"]) =>
     state.categories
-      .filter((c) => c.type === type && (!c.removed || totals.byCategory[c.id] !== 0))
+      .filter((c) => c.type === type && ((!c.removed && c.per !== "once") || totals.byCategory[c.id] !== 0))
       .map((category) => {
         const used = totals.byCategory[category.id];
         const planned = perMonth(category);
@@ -93,6 +115,9 @@ export function monthView(state: NudgeState, month: string): MonthView {
       });
   return {
     ...totals,
+    income: [...state.incomes, { id: OTHER, name: "Other income" }]
+      .map(({ id, name }) => ({ id, name, amount: totals.byIncome[id] }))
+      .filter((row) => row.amount !== 0),
     spending: rows("spending"),
     saving: rows("saving"),
     repeats: Array.from(groups)
@@ -104,7 +129,7 @@ export function monthView(state: NudgeState, month: string): MonthView {
 }
 
 const monthsWithData = (state: NudgeState) =>
-  Array.from(new Set([...state.history.map((past) => past.month), ...state.log.filter(inCategory).map((l) => monthOf(l.date))]));
+  Array.from(new Set([...state.history.map((past) => past.month), ...state.log.map((l) => monthOf(l.date))]));
 
 /** The first month with anything in it, or this one. */
 export const firstMonth = (state: NudgeState, today: string): string =>
@@ -118,19 +143,23 @@ const GROUPS = 6;
 export interface YearMonth {
   month: string;
   source: MonthSpending["source"];
+  earned: number | null;
   spent: number;
   saved: number;
+  left: number | null;
   /** What was spent on each of the view's groups. Never negative, so they can be drawn. */
   parts: number[];
   future: boolean;
 }
 
 export interface YearView {
-  /** The biggest spending categories of all time, so colors stay the same from year to year. Other is last. */
+  /** The biggest spending categories of all time, so colors stay the same from year to year. Other is last, and includes goals and one-time items. */
   groups: { id: string; name: string }[];
   months: YearMonth[];
   /** Amounts with a gridline, from $0 up. */
   ticks: number[];
+  /** The whole year so far. Left over only counts months with income, or it would look worse than it was. */
+  totals: { earned: number | null; spent: number; saved: number; left: number | null; withoutIncome: number };
   /** Finished months only, since this one is still going. Null if there are none. */
   stats: { count: number; averageSpent: number; averageSaved: number; biggest: YearMonth; smallest: YearMonth } | null;
 }
@@ -140,7 +169,7 @@ export function yearView(state: NudgeState, year: string, today: string): YearVi
   const everSpent = (c: Category) => add(...all.map((byCategory) => byCategory[c.id]));
   const spending = state.categories.filter((c) => c.type === "spending");
   const biggest = spending
-    .filter((c) => c.id !== OTHER && everSpent(c) > 0)
+    .filter((c) => c.id !== OTHER && c.per !== "once" && everSpent(c) > 0)
     .sort((a, b) => everSpent(b) - everSpent(a))
     .slice(0, GROUPS);
   const named = spending.filter((c) => biggest.includes(c));
@@ -148,17 +177,27 @@ export function yearView(state: NudgeState, year: string, today: string): YearVi
   const now = monthOf(today);
   const months = Array.from({ length: 12 }, (_, i): YearMonth => {
     const month = addMonths(`${year}-01`, i);
-    const { source, spent, saved, byCategory } = monthSpending(state, month);
-    const parts = [...named.map((c) => byCategory[c.id]), add(...rest.map((c) => byCategory[c.id]))].map((amount) => Math.max(0, amount));
-    return { month, source, spent, saved, parts, future: month > now };
+    const { source, earned, spent, saved, goals, left, byCategory } = monthSpending(state, month);
+    const parts = [...named.map((c) => byCategory[c.id]), add(goals, ...rest.map((c) => byCategory[c.id]))].map((amount) => Math.max(0, amount));
+    return { month, source, earned, spent, saved, left, parts, future: month > now };
   });
   const highest = Math.max(1, ...months.map((m) => Math.max(m.saved, add(...m.parts))));
   const step = roundUp(highest / 4);
+  const filled = months.filter((m) => m.source);
+  const withIncome = filled.filter((m) => m.earned !== null);
+  const total = (list: YearMonth[], field: "earned" | "spent" | "saved" | "left") => add(...list.map((m) => m[field] ?? 0));
   const done = months.filter((m) => m.source && m.month < now);
   return {
     groups: [...named.map(({ id, name }) => ({ id, name })), { id: OTHER, name: state.categories.find((c) => c.id === OTHER)!.name }],
     months,
     ticks: Array.from({ length: Math.ceil(highest / step) + 1 }, (_, i) => i * step),
+    totals: {
+      earned: withIncome.length > 0 ? total(withIncome, "earned") : null,
+      spent: total(filled, "spent"),
+      saved: total(filled, "saved"),
+      left: withIncome.length > 0 ? total(withIncome, "left") : null,
+      withoutIncome: filled.length - withIncome.length,
+    },
     stats:
       done.length === 0
         ? null

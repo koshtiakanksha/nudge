@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bought, stateWith, WED } from "./fixtures";
-import { awaitingAnswer, catchUp, makeBill, nextAfter, upcoming } from "./schedule";
+import { awaitingAnswer, catchUp, makeBill, makeRepeating, nextAfter, upcoming } from "./schedule";
 
 describe("catchUp", () => {
   it("fills in what happened while the app was closed", () => {
@@ -11,7 +11,10 @@ describe("catchUp", () => {
     expect(state.balance).toBe(3300);
     expect(state.incomes[0].next).toBe("2027-02-12");
     expect(state.categories[0].next).toBe("2027-03-01");
-    expect(state.log).toMatchObject([{ date: "2027-02-01", text: "Rent", amount: 500, category: "rent", kind: "bill" }]);
+    expect(state.log).toMatchObject([
+      { date: "2027-01-15", text: "Pay", amount: -400, kind: "income", source: "pay" }, { date: "2027-01-29", text: "Pay", amount: -400, kind: "income", source: "pay" },
+      { date: "2027-02-01", text: "Rent", amount: 500, category: "rent", kind: "bill" },
+    ]);
     expect(state.paydays).toEqual(["2027-01-15", "2027-01-29"]);
   });
   it("does nothing the second time, or when nothing is due", () => {
@@ -44,13 +47,11 @@ describe("upcoming", () => {
   it("holds a past goal's money until it's answered", () => {
     const state = stateWith(goal("2027-01-04"));
     expect(upcoming(state, WED)[0]).toMatchObject({ date: WED, amount: -400 });
-    expect(awaitingAnswer(state, WED).goals).toHaveLength(1);
+    expect(awaitingAnswer(state, WED)).toHaveLength(1);
   });
-  it("doesn't count Coming up income once its date comes, until confirmed", () => {
-    const state = stateWith({ incomes: [], bills: [], plans: [{ id: "p", name: "Refund", amount: 300, direction: "in", date: WED }] });
-    expect(upcoming(state, "2027-01-05")).toHaveLength(1);
-    expect(upcoming(state, WED)).toHaveLength(0);
-    expect(awaitingAnswer(state, WED).plans).toHaveLength(1);
+  it("has one-time items once, on their day", () => {
+    const state = stateWith({ incomes: [makeRepeating("g", "Grant", 500, "once", "2027-02-10")], bills: [makeBill("l", "Laptop", 900, "once", "2027-02-11"), makeBill("late", "Late", 5, "once", "2028-01-01")] });
+    expect(upcoming(state, WED).map((e) => [e.date, e.amount])).toEqual([["2027-02-10", 500], ["2027-02-11", -900]]);
   });
   describe("saving", () => {
     const save = (per: "week" | "month", more = {}) =>
