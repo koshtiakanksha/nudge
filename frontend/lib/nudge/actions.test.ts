@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPlan, answerPlanned, deleteLogItem, logIncome, logPurchase, matchBank, moveLogItem, removeEnvelope } from "./actions";
+import { addPlan, answerPlanned, deleteLogItem, editLogItem, logIncome, logPurchase, matchBank, removeEnvelope } from "./actions";
 import { bought, stateWith, WED } from "./fixtures";
 import { envelopeFor } from "./quick-add";
 import { envelopeUse } from "./insights";
@@ -53,19 +53,44 @@ describe("money in", () => {
   });
 });
 
-describe("moveLogItem", () => {
-  it("moves one purchase and changes what its word goes to", () => {
-    const state = stateWith({ log: [bought(WED, "iced coffee", 5), bought(WED, "coffee", 6)] });
-    const moved = moveLogItem(state, state.log[0].id, "fun");
-    expect(moved.log.map((l) => l.envelope)).toEqual(["fun", "eat"]);
-    expect(envelopeFor(moved, "coffee")).toBe("fun");
-    expect(moved.balance).toBe(state.balance);
+describe("editLogItem", () => {
+  const state = replanWeek(stateWith({ log: [bought(WED, "iced coffee", 5), bought(WED, "coffee", 6)] }), WED);
+  const [iced] = state.log;
+  const edit = (changes: Partial<typeof iced>, from = state, item = from.log[0]) => editLogItem(from, item.id, { ...item, ...changes }, WED);
+
+  it("changes the amount, and the balance by the difference", () => {
+    const after = edit({ amount: 7.5 });
+    expect(after.log[0]).toEqual({ ...iced, amount: 7.5 });
+    expect(after.balance).toBe(2997.5);
+    expect(thisWeek(after, WED).left).toBe(thisWeek(state, WED).left - 2.5);
   });
-  it("learns nothing from a bank match", () => {
-    const { state } = matchBank(stateWith(), 2970, WED);
-    const moved = moveLogItem(state, state.log[0].id, "groc");
-    expect(moved.log[0].envelope).toBe("groc");
-    expect(moved.learned).toEqual(state.learned);
+  it("changes one item's envelope, and what its word goes to", () => {
+    const after = edit({ envelope: "fun" });
+    expect(after.log.map((l) => l.envelope)).toEqual(["fun", "eat"]);
+    expect(envelopeFor(after, "coffee")).toBe("fun");
+    expect(after.balance).toBe(state.balance);
+  });
+  it("doesn't free up money by moving a purchase to last week", () => {
+    const after = edit({ date: "2027-01-03", amount: 100 }, stateWith({ ...state, startedOn: "2026-12-28" }));
+    expect(after.balance).toBe(2905);
+    expect(thisWeek(after, WED).spent).toBe(6);
+    expect(thisWeek(after, WED).planned).toBeLessThan(thisWeek(state, WED).planned);
+  });
+  it("puts the money back if the new date is before setup", () => {
+    expect(edit({ date: "2027-01-03" }).balance).toBe(3005);
+  });
+  it("learns nothing from a bank match or money back", () => {
+    const matched = matchBank(stateWith(), 2970, WED).state;
+    expect(edit({ envelope: "groc" }, matched)).toMatchObject({ learned: matched.learned, log: [{ envelope: "groc" }] });
+    const refund = logPurchase(stateWith(), { text: "coffee refund", amount: -5, date: WED }, "eat");
+    expect(edit({ envelope: "fun", amount: -8 }, refund)).toMatchObject({ learned: refund.learned, balance: 3008 });
+  });
+  it("changes extra money without giving it an envelope", () => {
+    const paid = logIncome(state, { text: "grant", amount: -100, date: WED }, WED);
+    const after = edit({ amount: -500, envelope: "fun" }, paid, paid.log[2]);
+    expect(after).toMatchObject({ balance: 3500, learned: state.learned });
+    expect(after.log[2]).toMatchObject({ envelope: "other", kind: "income" });
+    expect(thisWeek(after, WED).planned).toBeGreaterThan(thisWeek(paid, WED).planned);
   });
 });
 

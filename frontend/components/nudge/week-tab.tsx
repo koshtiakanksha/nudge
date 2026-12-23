@@ -2,18 +2,19 @@
 
 import { useId, useRef, useState } from "react";
 import { cn } from "@/lib/format";
-import { answerPlanned, deleteLogItem, logIncome, logPurchase, matchBank, moveLogItem } from "@/lib/nudge/actions";
-import { shortDay } from "@/lib/nudge/dates";
+import { answerPlanned, deleteLogItem, editLogItem, logIncome, logPurchase, matchBank } from "@/lib/nudge/actions";
+import { earlier, isDate, shortDay } from "@/lib/nudge/dates";
 import { actualPerWeek, envelopesPerWeek } from "@/lib/nudge/forecast";
 import { envelopeUse } from "@/lib/nudge/insights";
 import { exactMoney, money } from "@/lib/nudge/money";
-import { envelopeFor, parsePurchase, wordToLearn, type Purchase } from "@/lib/nudge/quick-add";
+import { envelopeFor, OLDEST_DAYS, parsePurchase, wordToLearn, type Purchase } from "@/lib/nudge/quick-add";
 import { awaitingAnswer } from "@/lib/nudge/schedule";
-import { isEveryday, type NudgeState } from "@/lib/nudge/state";
+import { isEveryday, type LogItem, type NudgeState } from "@/lib/nudge/state";
 import { thisWeek } from "@/lib/nudge/week";
 import { goEasyText, hero, loggedText, matchText, reasonFor, recentItems } from "@/lib/nudge/week-view";
+import { addDays } from "@/lib/runway";
 import { parseMoney } from "@/lib/student-plan";
-import { AMOUNT_ERROR, Button, Card, Heading, RemoveButton, TextField } from "./ui";
+import { AMOUNT_ERROR, Button, Card, Heading, RemoveButton, SelectField, TextField } from "./ui";
 import type { Update } from "./use-nudge";
 
 const RECENT = 8;
@@ -310,66 +311,82 @@ function BankMatch({ state, today, update, say }: Props) {
   );
 }
 
-function Recent({ state, update, say }: Props) {
-  const [moving, setMoving] = useState<string | null>(null);
+function Recent({ state, today, update, say }: Props) {
+  const [editing, setEditing] = useState<string | null>(null);
   const items = recentItems(state, RECENT);
   if (items.length === 0) return <Card className="text-sm text-slate">Nothing yet. Try &quot;coffee 5&quot; above.</Card>;
   const envelopeName = (id: string) => state.envelopes.find((e) => e.id === id)?.name ?? "Other";
   return (
-    <Card className="py-1">
-      <ul className="divide-y divide-line">
-        {items.map((item) => (
-          <li key={item.id} className="py-1">
-            <div className="flex items-center gap-3">
-              <div className="min-w-0 flex-1 py-1">
-                <p className="break-words">{item.text}</p>
-                <p className="text-sm text-slate">
-                  {item.kind === "planned" ? "Planned" : item.kind === "income" ? "Extra money" : envelopeName(item.envelope)} · {shortDay(item.date)}
-                </p>
-              </div>
-              {isEveryday(item) && (
+    <>
+      <p className="mb-2 text-sm text-slate">Tap one to change it.</p>
+      <Card className="py-1">
+        <ul className="divide-y divide-line">
+          {items.map((item) => (
+            <li key={item.id} className="py-1">
+              <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  aria-expanded={moving === item.id}
-                  aria-label={`Change envelope for ${item.text}`}
-                  onClick={() => setMoving(moving === item.id ? null : item.id)}
-                  className="h-11 shrink-0 text-sm text-moss underline underline-offset-2"
+                  aria-expanded={editing === item.id}
+                  aria-label={`Edit ${item.text}`}
+                  onClick={() => setEditing(editing === item.id ? null : item.id)}
+                  className="flex min-h-11 min-w-0 flex-1 items-center gap-3 py-1 text-left"
                 >
-                  Change
+                  <span className="min-w-0 flex-1">
+                    <span className="block break-words">{item.text}</span>
+                    <span className="block text-sm text-slate">
+                      {item.kind === "planned" ? "Planned" : item.kind === "income" ? "Extra money" : envelopeName(item.envelope)} · {shortDay(item.date)}
+                    </span>
+                  </span>
+                  <span className="tabular-nums">{item.amount < 0 ? `+${exactMoney(-item.amount)}` : exactMoney(item.amount)}</span>
                 </button>
-              )}
-              <span className="tabular-nums">{item.amount < 0 ? `+${exactMoney(-item.amount)}` : exactMoney(item.amount)}</span>
-              <RemoveButton
-                label={item.text}
-                onClick={() => {
-                  update((s, day) => deleteLogItem(s, item.id, day));
-                  say(`Deleted ${item.text}, ${exactMoney(Math.abs(item.amount))}.`);
-                }}
-              />
-            </div>
-            {moving === item.id && (
-              <div role="group" aria-label={`Envelope for ${item.text}`} className="flex flex-wrap gap-2 pb-2">
-                {state.envelopes.map((envelope) => (
-                  <Button
-                    key={envelope.id}
-                    primary={envelope.id === item.envelope}
-                    aria-pressed={envelope.id === item.envelope}
-                    className="max-w-full truncate rounded-full"
-                    onClick={() => {
-                      setMoving(null);
-                      if (envelope.id === item.envelope) return;
-                      update((s) => moveLogItem(s, item.id, envelope.id));
-                      say(item.kind === "match" || item.amount < 0 ? `Moved to ${envelope.name}.` : `Moved to ${envelope.name}. I'll remember.`);
-                    }}
-                  >
-                    {envelope.name}
-                  </Button>
-                ))}
+                <RemoveButton
+                  label={item.text}
+                  onClick={() => {
+                    update((s, day) => deleteLogItem(s, item.id, day));
+                    say(`Deleted ${item.text}, ${exactMoney(Math.abs(item.amount))}.`);
+                  }}
+                />
               </div>
-            )}
-          </li>
-        ))}
-      </ul>
-    </Card>
+              {editing === item.id && <EditItem item={item} state={state} today={today} update={update} say={say} close={() => setEditing(null)} />}
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </>
+  );
+}
+
+export function EditItem({ item, state, today, update, say, close }: Props & { item: LogItem; close: () => void }) {
+  const [amount, setAmount] = useState(String(Math.abs(item.amount)));
+  const [date, setDate] = useState(item.date);
+  const [envelope, setEnvelope] = useState(item.envelope);
+  const [tried, setTried] = useState(false);
+  const value = parseMoney(amount);
+  const first = earlier(item.date, addDays(today, -OLDEST_DAYS));
+  const wrongDate = !isDate(date) || date > today ? "Pick today or earlier." : date < first ? `Pick a date from ${shortDay(first)} on.` : null;
+
+  const save = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!value || wrongDate) return setTried(true);
+    update((s, day) => editLogItem(s, item.id, { amount: item.amount < 0 ? -value : value, date, envelope }, day));
+    const learns = envelope !== item.envelope && item.kind !== "match" && item.amount > 0;
+    say(learns ? "Saved. I'll remember that envelope." : "Saved.");
+    close();
+  };
+
+  return (
+    <form onSubmit={save} noValidate aria-label={`Edit ${item.text}`} className="grid grid-cols-2 gap-3 pb-3 pt-1">
+      <TextField label="Amount" inputMode="decimal" maxLength={14} value={amount} error={tried && !value ? AMOUNT_ERROR : null} onChange={setAmount} />
+      <TextField label="Date" type="date" min={first} max={today} value={date} error={tried ? wrongDate : null} onChange={setDate} />
+      {isEveryday(item) && (
+        <div className="col-span-2">
+          <SelectField label="Envelope" value={envelope} options={Object.fromEntries(state.envelopes.map((e) => [e.id, e.name]))} onChange={setEnvelope} />
+        </div>
+      )}
+      <Button primary type="submit">
+        Save
+      </Button>
+      <Button onClick={close}>Cancel</Button>
+    </form>
   );
 }

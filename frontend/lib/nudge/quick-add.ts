@@ -68,7 +68,7 @@ export interface Purchase {
 const PLUS_NUMBER = new RegExp(`^\\+\\$?(${NUMBER})$`); // "+25"
 const MONEY_BACK = /^(refund(s|ed)?|reimbursed?|reimbursement|cashback)$/;
 
-const OLDEST_DAYS = 60;
+export const OLDEST_DAYS = 60;
 
 export function parsePurchase(input: string, today: string): Purchase | { error: string } {
   let words = wordsOf(input.replace(/^\s*\+\s+/, "+"));

@@ -61,16 +61,27 @@ export function deleteLogItem(state: NudgeState, id: string, today: string): Nud
   return isEveryday(item) ? next : replanWeek(next, today);
 }
 
-/** Corrects a purchase's envelope, and what its word goes to from now on. */
-export function moveLogItem(state: NudgeState, id: string, envelope: string): NudgeState {
+/**
+ * Corrects a logged item. `amount` keeps its sign: negative for money in. A
+ * new envelope also becomes the one its word goes to from now on.
+ */
+export function editLogItem(state: NudgeState, id: string, changes: Pick<LogItem, "amount" | "date" | "envelope">, today: string): NudgeState {
   const item = state.log.find((l) => l.id === id);
-  if (!item || !isEveryday(item)) return state;
-  const word = item.kind === "match" || item.amount < 0 ? null : wordToCorrect(state, item.text);
-  return {
+  if (!item) return state;
+  const everyday = isEveryday(item);
+  const edited: LogItem = { ...item, amount: changes.amount, date: changes.date, envelope: everyday ? changes.envelope : item.envelope };
+  const word = edited.envelope === item.envelope || item.kind === "match" || item.amount < 0 ? null : wordToCorrect(state, item.text);
+  const effect = (l: LogItem) => (affectsBalance(state, l) ? -l.amount : 0);
+  const next: NudgeState = {
     ...state,
-    log: state.log.map((l) => (l === item ? { ...l, envelope } : l)),
-    learned: word ? { ...state.learned, [word]: envelope } : state.learned,
+    balance: add(state.balance, -effect(item), effect(edited)),
+    log: state.log.map((l) => (l === item ? edited : l)),
+    learned: word ? { ...state.learned, [word]: edited.envelope } : state.learned,
   };
+  // Moving a purchase in or out of this week changes what the week started with.
+  const start = state.week?.start ?? today;
+  const changedWeek = item.date < start !== edited.date < start;
+  return !everyday || changedWeek ? replanWeek(next, today) : next;
 }
 
 /**
