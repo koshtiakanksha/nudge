@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { bought, stateWith, WED } from "@/lib/nudge/fixtures";
 import type { NudgeState } from "@/lib/nudge/state";
+import { SetupTab } from "./setup-tab";
 import { EditItem, WeekTab } from "./week-tab";
 
 const nothing = () => {};
@@ -10,6 +11,20 @@ const textOf = (html: string) =>
   html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
 const weekTab = (changes: Partial<NudgeState> = {}) =>
   textOf(renderToStaticMarkup(<WeekTab state={stateWith(changes)} today={WED} update={nothing} say={nothing} />));
+
+const setupTab = (changes: Partial<NudgeState> = {}) =>
+  renderToStaticMarkup(<SetupTab state={stateWith(changes)} today={WED} canSave update={nothing} replace={nothing} say={nothing} onDone={nothing} />);
+
+describe("credit card", () => {
+  it("is optional in Setup, which still shows the bank's own balance", () => {
+    expect(textOf(setupTab())).toContain("Card owed (optional)");
+    expect(setupTab({ balance: 2800, cardOwed: 200 })).toContain('value="3000"');
+  });
+  it("is only asked for in Match your bank if there is one", () => {
+    expect(weekTab()).not.toContain("Card owed now");
+    expect(weekTab({ cardOwed: 0 })).toContain("Card owed now");
+  });
+});
 
 describe("This week", () => {
   it("leads with the envelope budget, then the safe maximum", () => {

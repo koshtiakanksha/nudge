@@ -15,7 +15,7 @@ and how far you could safely go. No account, no bank login, no uploads.
   ("coffee 4.50", or "+25 venmo" for money back), envelopes, and a check against your real bank balance.
 - **Plan:** where your money is heading, how sure that is, your tightest
   day, goals, and "What if" for things you're thinking about.
-- **Setup:** balance, cushion, bills and income, envelopes, and backup.
+- **Setup:** balance, credit card owed (optional), cushion, bills and income, envelopes, and backup.
 - **Quick page (`/quick`):** fill in a few blanks and see whether your
   money lasts. Nothing else to set up.
 

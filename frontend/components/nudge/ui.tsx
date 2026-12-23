@@ -118,12 +118,15 @@ export function SavedAmount({
   value,
   allowNegative,
   onSave,
+  onClear,
 }: {
   label: string;
   hideLabel?: boolean;
   value: number | null;
   allowNegative?: boolean;
   onSave: (amount: number) => void;
+  /** For optional amounts: called when the field is emptied. */
+  onClear?: () => void;
 }) {
   const id = useId();
   const [text, setText] = useState(plain(value));
@@ -135,6 +138,11 @@ export function SavedAmount({
 
   const save = (typed: string) => {
     const amount = parseMoney(typed, allowNegative);
+    if (onClear && typed.trim() === "") {
+      setError(false);
+      if (value !== null) onClear();
+      return;
+    }
     if (amount === null) {
       // An untouched blank isn't a mistake.
       setError(typed.trim() !== "" || value !== null);

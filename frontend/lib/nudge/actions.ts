@@ -20,6 +20,16 @@ export function editPlan(
   return replanWeek({ ...state, ...changes }, today);
 }
 
+/** What the bank should show, before the card is paid. */
+export const bankMoney = (state: NudgeState) => add(state.balance, state.cardOwed ?? 0);
+
+export const setBankMoney = (state: NudgeState, bank: number, today: string) =>
+  editPlan(state, { balance: add(bank, -(state.cardOwed ?? 0)) }, today);
+
+/** Money in the bank stays the same, so owing more leaves less to spend. */
+export const setCardOwed = (state: NudgeState, cardOwed: number | null, today: string) =>
+  editPlan({ ...state, cardOwed }, { balance: add(bankMoney(state), -(cardOwed ?? 0)) }, today);
+
 export const addRepeating = (state: NudgeState, list: "incomes" | "bills", item: RepeatingItem, today: string) =>
   editPlan(state, { [list]: [...state[list], item] }, today);
 export const addGoal = (state: NudgeState, goal: Goal, today: string) => editPlan(state, { goals: [...state.goals, goal] }, today);
@@ -104,14 +114,18 @@ export function answerPlanned(state: NudgeState, list: "goals" | "plans", id: st
 
 // --- Bank match -----------------------------------------------------------------
 
-/** Sets the balance to the bank's. Returns the money that wasn't logged, negative if there's more than expected. */
-export function matchBank(state: NudgeState, bank: number, today: string): { state: NudgeState; unlogged: number } {
-  const unlogged = add(state.balance, -bank);
+/**
+ * Sets the balance to the bank's, minus what's owed on the card. Returns the
+ * money that wasn't logged, negative if there's more than expected.
+ */
+export function matchBank(state: NudgeState, bank: number, today: string, cardOwed = state.cardOwed): { state: NudgeState; unlogged: number } {
+  const balance = add(bank, -(cardOwed ?? 0));
+  const unlogged = add(state.balance, -balance);
   const log: LogItem[] =
     unlogged > 0.5
       ? [...state.log, { id: newId(), date: today, text: "not logged (bank match)", amount: unlogged, envelope: OTHER, kind: "match" }]
       : state.log;
-  return { state: { ...state, balance: bank, log, lastMatch: today }, unlogged };
+  return { state: { ...state, balance, cardOwed, log, lastMatch: today }, unlogged };
 }
 
 // --- Envelopes ------------------------------------------------------------------

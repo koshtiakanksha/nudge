@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPlan, answerPlanned, deleteLogItem, editLogItem, logIncome, logPurchase, matchBank, removeEnvelope } from "./actions";
+import { addPlan, answerPlanned, bankMoney, deleteLogItem, editLogItem, logIncome, logPurchase, matchBank, removeEnvelope, setBankMoney, setCardOwed } from "./actions";
 import { bought, stateWith, WED } from "./fixtures";
 import { envelopeFor } from "./quick-add";
 import { envelopeUse } from "./insights";
@@ -106,6 +106,33 @@ describe("matchBank", () => {
       expect(state.balance).toBe(bank);
       expect(state.log).toEqual([]);
     }
+  });
+});
+
+describe("credit card", () => {
+  const plain = replanWeek(stateWith(), WED);
+  const withCard = setCardOwed(plain, 200, WED);
+  it("counts what's owed as already spent, and leaves the bank alone", () => {
+    expect(withCard).toMatchObject({ balance: 2800, cardOwed: 200 });
+    expect(bankMoney(withCard)).toBe(3000);
+    expect(thisWeek(withCard, WED).planned).toBeLessThan(thisWeek(plain, WED).planned);
+  });
+  it("can be changed, or removed again", () => {
+    expect(setCardOwed(withCard, 150.25, WED).balance).toBe(2849.75);
+    expect(setCardOwed(withCard, null, WED)).toEqual(plain);
+    expect(setBankMoney(withCard, 1000, WED)).toMatchObject({ balance: 800, cardOwed: 200 });
+  });
+  it("matches the bank minus the card", () => {
+    // $35 put on the card and not logged.
+    const { state, unlogged } = matchBank(withCard, 3000, WED, 235);
+    expect(unlogged).toBe(35);
+    expect(state).toMatchObject({ balance: 2765, cardOwed: 235 });
+    expect(state.log[0]).toMatchObject({ amount: 35, kind: "match" });
+  });
+  it("finds nothing missing after the card is paid off", () => {
+    const { state, unlogged } = matchBank(withCard, 2800, WED, 0);
+    expect(unlogged).toBe(0);
+    expect(state).toMatchObject({ balance: 2800, cardOwed: 0, log: [] });
   });
 });
 

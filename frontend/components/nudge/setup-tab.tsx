@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { addEnvelope, addRepeating, editPlan, finishSetup, removeEnvelope, removeFromPlan, setEnvelopeLimit } from "@/lib/nudge/actions";
+import { addEnvelope, addRepeating, bankMoney, editPlan, finishSetup, removeEnvelope, removeFromPlan, setBankMoney, setCardOwed, setEnvelopeLimit } from "@/lib/nudge/actions";
 import { isDate, shortDay } from "@/lib/nudge/dates";
 import { exactMoney } from "@/lib/nudge/money";
 import { makeRepeating } from "@/lib/nudge/schedule";
@@ -27,9 +27,9 @@ interface Props {
 
 export function SetupTab({ state, today, canSave, update, replace, say, onDone }: Props) {
   // $0 is a real balance, so blank only means "not entered yet".
-  const [balanceEntered, setBalanceEntered] = useState(state.setupDone || state.balance !== 0);
+  const [balanceEntered, setBalanceEntered] = useState(false);
   const [balanceMissing, setBalanceMissing] = useState(false);
-  const entered = balanceEntered || state.setupDone || state.balance !== 0;
+  const entered = balanceEntered || state.setupDone || bankMoney(state) !== 0;
 
   const finish = () => {
     if (!entered) return setBalanceMissing(true);
@@ -45,16 +45,27 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
       <Card className="mt-4 grid grid-cols-2 gap-3">
         <SavedAmount
           label="Money in bank now"
-          value={entered ? state.balance : null}
+          value={entered ? bankMoney(state) : null}
           allowNegative
-          onSave={(balance) => {
+          onSave={(bank) => {
             setBalanceEntered(true);
             setBalanceMissing(false);
-            update((s, day) => editPlan(s, { balance }, day));
+            update((s, day) => setBankMoney(s, bank, day));
           }}
         />
         <EndDate state={state} today={today} update={update} />
         <SavedAmount label="Cushion to keep" value={state.cushion} onSave={(cushion) => update((s, day) => editPlan(s, { cushion }, day))} />
+        <SavedAmount
+          label="Card owed (optional)"
+          value={state.cardOwed}
+          onSave={(owed) => update((s, day) => setCardOwed(s, owed, day))}
+          onClear={() => update((s, day) => setCardOwed(s, null, day))}
+        />
+        {state.cardOwed !== null && (
+          <p className="col-span-2 text-sm text-slate">
+            Your credit card balance counts as already spent, so {exactMoney(state.balance)} is yours to plan with. Don&apos;t add card payments as a bill, or they count twice.
+          </p>
+        )}
       </Card>
 
       <Heading>Money coming in</Heading>

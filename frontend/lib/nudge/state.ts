@@ -76,7 +76,10 @@ export interface NudgeState {
   setupDone: boolean;
   /** The day setup finished. The starting balance already includes anything bought before it. */
   startedOn: string | null;
+  /** What's yours to spend: money in the bank, minus the credit card balance owed. */
   balance: number;
+  /** Null when no card is tracked. */
+  cardOwed: number | null;
   end: string;
   cushion: number;
   incomes: RepeatingItem[];
@@ -109,6 +112,7 @@ export function blankState(today: string): NudgeState {
     setupDone: false,
     startedOn: null,
     balance: 0,
+    cardOwed: null,
     end: defaultEndDate(today),
     cushion: 100,
     incomes: [],
@@ -151,6 +155,7 @@ const texts = (value: unknown) => check(Array.isArray(value), value as unknown[]
 const signed = (value: unknown) =>
   check(typeof value === "number" && Number.isFinite(value) && Math.abs(value) < 1e9, value as number);
 const amount = (value: unknown) => check(signed(value) >= 0, value as number);
+const optional = <T>(value: unknown, read: (value: unknown) => T): T | null => (value === undefined || value === null ? null : read(value));
 // The year limits stop a damaged file from asking for thousands of years of forecast.
 const date = (value: unknown) => check(isDate(value) && value >= "2000-01-01" && value < "2100-01-01", value as string);
 const oneOf = <T extends string>(value: unknown, options: readonly T[]) => check(options.includes(value as T), value as T);
@@ -197,6 +202,7 @@ export function readState(value: unknown): NudgeState | null {
       setupDone: check(typeof saved.setupDone === "boolean", saved.setupDone as boolean),
       startedOn: saved.startedOn === null ? null : date(saved.startedOn),
       balance: signed(saved.balance),
+      cardOwed: optional(saved.cardOwed, amount), // not in data saved before cards were added
       end: date(saved.end),
       cushion: amount(saved.cushion),
       incomes: list(saved.incomes, repeating),

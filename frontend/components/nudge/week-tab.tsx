@@ -6,7 +6,7 @@ import { answerPlanned, deleteLogItem, editLogItem, logIncome, logPurchase, matc
 import { earlier, isDate, shortDay } from "@/lib/nudge/dates";
 import { actualPerWeek, envelopesPerWeek } from "@/lib/nudge/forecast";
 import { envelopeUse } from "@/lib/nudge/insights";
-import { exactMoney, money } from "@/lib/nudge/money";
+import { add, exactMoney, money } from "@/lib/nudge/money";
 import { envelopeFor, OLDEST_DAYS, parsePurchase, wordToLearn, type Purchase } from "@/lib/nudge/quick-add";
 import { awaitingAnswer } from "@/lib/nudge/schedule";
 import { isEveryday, type LogItem, type NudgeState } from "@/lib/nudge/state";
@@ -166,7 +166,7 @@ function QuickAdd({ state, today, update, say }: Props) {
     setAsking(null);
     input.current?.focus();
   };
-  const add = (event: React.FormEvent) => {
+  const submit = (event: React.FormEvent) => {
     event.preventDefault();
     const purchase = parsePurchase(text, today);
     if ("error" in purchase) {
@@ -181,7 +181,7 @@ function QuickAdd({ state, today, update, say }: Props) {
 
   return (
     <Card className="mt-3">
-      <form onSubmit={add} className="flex gap-2">
+      <form onSubmit={submit} className="flex gap-2">
         <input
           ref={input}
           aria-label="Add a purchase or money in"
@@ -267,40 +267,41 @@ function Envelopes({ state, today }: Props) {
 }
 
 function BankMatch({ state, today, update, say }: Props) {
-  const [text, setText] = useState("");
-  const [error, setError] = useState(false);
+  const [bankText, setBankText] = useState("");
+  const [cardText, setCardText] = useState("");
+  const [tried, setTried] = useState(false);
   const pace = actualPerWeek(state, today);
+  const hasCard = state.cardOwed !== null;
+  const bank = parseMoney(bankText, true);
+  const owed = hasCard ? parseMoney(cardText) : null;
 
   const match = (event: React.FormEvent) => {
     event.preventDefault();
-    const bank = parseMoney(text, true);
-    if (bank === null) return setError(true);
-    say(matchText(matchBank(state, bank, today).unlogged));
-    update((s, day) => matchBank(s, bank, day).state);
-    setText("");
+    if (bank === null || (hasCard && owed === null)) return setTried(true);
+    say(matchText(matchBank(state, bank, today, owed).unlogged));
+    update((s, day) => matchBank(s, bank, day, owed).state);
+    setBankText("");
+    setCardText("");
+    setTried(false);
   };
   return (
     <Card>
       <p className="text-sm text-slate">
-        Once a week, type the balance your bank shows. Nudge has <b className="font-semibold text-ink">{exactMoney(state.balance)}</b>. Anything you forgot to log gets counted.
+        Once a week, type {hasCard ? "what your bank and card show" : "the balance your bank shows"}. Nudge has <b className="font-semibold text-ink">{exactMoney(state.balance)}</b>
+        {hasCard && ", your bank minus your card"}. Anything you forgot to log gets counted.
       </p>
-      <form onSubmit={match} noValidate className="mt-3 grid grid-cols-[1fr_auto] gap-2">
-        <TextField
-          label="Bank balance now"
-          inputMode="decimal"
-          maxLength={14}
-          placeholder="0"
-          value={text}
-          error={error ? AMOUNT_ERROR : null}
-          onChange={(value) => {
-            setText(value);
-            setError(false);
-          }}
-        />
-        <Button type="submit" className="mt-6">
+      <form onSubmit={match} noValidate className="mt-3 grid grid-cols-2 gap-3">
+        <TextField label="Bank balance now" inputMode="decimal" maxLength={14} placeholder="0" value={bankText} error={tried && bank === null ? AMOUNT_ERROR : null} onChange={setBankText} />
+        {hasCard && <TextField label="Card owed now" inputMode="decimal" maxLength={14} placeholder="0" value={cardText} error={tried && owed === null ? AMOUNT_ERROR : null} onChange={setCardText} />}
+        <Button type="submit" className={hasCard ? "col-span-2" : "mt-6"}>
           Match
         </Button>
       </form>
+      {hasCard && bank !== null && owed !== null && (
+        <p className="mt-2 text-sm text-slate">
+          {exactMoney(bank)} − {exactMoney(owed)} owed = {exactMoney(add(bank, -owed))}
+        </p>
+      )}
       {state.lastMatch && <p className="mt-2 text-sm text-slate">Last matched {state.lastMatch === today ? "today" : shortDay(state.lastMatch)}.</p>}
       {pace !== null && (
         <p className="mt-2 text-sm text-slate">
