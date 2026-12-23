@@ -37,7 +37,7 @@ export function hero(state: NudgeState, week: ThisWeek, today: string): Hero {
   return {
     label: over ? "Over your envelopes by" : "Left to spend this week",
     amount: money(over ? Math.ceil(-left) : mine),
-    note: `of ${money(Math.floor(budget))} in envelopes · ${exactMoney(spent)} spent`,
+    note: `of ${money(Math.floor(budget))} in envelopes · ${spent < 0 ? `${exactMoney(-spent)} put back` : `${exactMoney(spent)} spent`}`,
     safe,
     warn: over || most < mine || most === 0,
   };
@@ -99,5 +99,5 @@ export function recentItems(state: NudgeState, count: number): LogItem[] {
 export function loggedText(item: { amount: number; date: string }, envelope: string, today: string): string {
   const day = item.date === today ? "" : ` on ${shortDay(item.date)}`;
   const lastWeek = item.date < mondayOf(today) ? ". Not counted in this week" : "";
-  return `${exactMoney(item.amount)} → ${envelope}${day}${lastWeek}`;
+  return `${item.amount < 0 ? "+" : ""}${exactMoney(Math.abs(item.amount))} → ${envelope}${day}${lastWeek}`;
 }

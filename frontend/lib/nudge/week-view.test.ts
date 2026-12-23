@@ -30,6 +30,9 @@ describe("hero", () => {
     expect(show({}, 90)).toMatchObject({ amount: "$153", safe: "That's more than your plan allows. Spend $90 at most to keep your cushion.", warn: true });
     for (const left of [0.5, -20]) expect(show({}, left)).toMatchObject({ safe: "Nothing more is safe to spend this week if you want to keep your cushion.", warn: true });
   });
+  it("says when more came back than was spent", () => {
+    expect(show({ log: [bought(WED, "refund", -40)] })).toMatchObject({ amount: "$193", note: "of $153 in envelopes · $40 put back" });
+  });
   it("doesn't mention a cushion that isn't there", () => {
     expect(show({ cushion: 0 }).safe).toBe("You could go up to $200 and still not run out.");
   });
@@ -85,6 +88,7 @@ it("recentItems puts the newest first", () => {
 
 it("loggedText mentions the day, and when it's not this week's", () => {
   expect(loggedText({ amount: 5, date: WED }, "Eating out", WED)).toBe("$5 → Eating out");
+  expect(loggedText({ amount: -25, date: WED }, "Eating out", WED)).toBe("+$25 → Eating out");
   expect(loggedText({ amount: 5.5, date: "2027-01-05" }, "Eating out", WED)).toBe("$5.50 → Eating out on Jan 5");
   expect(loggedText({ amount: 5, date: "2027-01-03" }, "Eating out", WED)).toBe("$5 → Eating out on Jan 3. Not counted in this week");
 });

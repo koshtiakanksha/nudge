@@ -2,14 +2,14 @@
 
 import { useId, useRef, useState } from "react";
 import { cn } from "@/lib/format";
-import { answerPlanned, deleteLogItem, logPurchase, matchBank, moveLogItem } from "@/lib/nudge/actions";
+import { answerPlanned, deleteLogItem, logIncome, logPurchase, matchBank, moveLogItem } from "@/lib/nudge/actions";
 import { shortDay } from "@/lib/nudge/dates";
 import { actualPerWeek, envelopesPerWeek } from "@/lib/nudge/forecast";
 import { envelopeUse } from "@/lib/nudge/insights";
 import { exactMoney, money } from "@/lib/nudge/money";
 import { envelopeFor, parsePurchase, wordToLearn, type Purchase } from "@/lib/nudge/quick-add";
 import { awaitingAnswer } from "@/lib/nudge/schedule";
-import type { NudgeState } from "@/lib/nudge/state";
+import { isEveryday, type NudgeState } from "@/lib/nudge/state";
 import { thisWeek } from "@/lib/nudge/week";
 import { goEasyText, hero, loggedText, matchText, reasonFor, recentItems } from "@/lib/nudge/week-view";
 import { parseMoney } from "@/lib/student-plan";
@@ -145,11 +145,22 @@ function QuickAdd({ state, today, update, say }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState<Purchase | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const word = asking && wordToLearn(asking.text);
+  const moneyIn = !!asking && asking.amount < 0;
+  // "venmo" can be for anything, so money in is asked every time.
+  const word = asking && !moneyIn ? wordToLearn(asking.text) : null;
+  const usual = asking && envelopeFor(state, asking.text);
 
   const log = (purchase: Purchase, envelope: string, learn: string | null) => {
     update((s) => logPurchase(s, purchase, envelope, learn));
     say(loggedText(purchase, state.envelopes.find((e) => e.id === envelope)?.name ?? "Other", today));
+    done();
+  };
+  const extra = (income: Purchase) => {
+    update((s, day) => logIncome(s, income, day));
+    say(`Added ${exactMoney(-income.amount)} to your balance.`);
+    done();
+  };
+  const done = () => {
     setText("");
     setAsking(null);
     input.current?.focus();
@@ -162,7 +173,7 @@ function QuickAdd({ state, today, update, say }: Props) {
       return setError(purchase.error);
     }
     setError(null);
-    const envelope = envelopeFor(state, purchase.text);
+    const envelope = purchase.amount < 0 ? null : envelopeFor(state, purchase.text);
     if (envelope) log(purchase, envelope, null);
     else setAsking(purchase);
   };
@@ -172,7 +183,7 @@ function QuickAdd({ state, today, update, say }: Props) {
       <form onSubmit={add} className="flex gap-2">
         <input
           ref={input}
-          aria-label="Add a purchase"
+          aria-label="Add a purchase or money in"
           aria-invalid={!!error}
           aria-describedby={error ? "quick-add-error" : undefined}
           autoComplete="off"
@@ -191,6 +202,7 @@ function QuickAdd({ state, today, update, say }: Props) {
           Add
         </Button>
       </form>
+      {!error && !asking && <p className="mt-2 text-sm text-slate">Money back? Try &quot;+25 venmo&quot; or &quot;refund 40&quot;.</p>}
       {error && (
         <p id="quick-add-error" role="alert" className="mt-2 text-sm text-clay">
           {error}
@@ -199,14 +211,27 @@ function QuickAdd({ state, today, update, say }: Props) {
       {asking && (
         <div role="group" aria-labelledby="quick-add-question" className="mt-3">
           <p id="quick-add-question" role="status" className="break-words text-sm">
-            Which envelope is <b>{word ?? exactMoney(asking.amount)}</b>?{word && " I'll remember."}
+            {moneyIn ? (
+              <>
+                Which envelope does <b>+{exactMoney(-asking.amount)}</b> go back in?
+              </>
+            ) : (
+              <>
+                Which envelope is <b>{word ?? exactMoney(asking.amount)}</b>?{word && " I'll remember."}
+              </>
+            )}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             {state.envelopes.map((envelope) => (
-              <Button key={envelope.id} className="max-w-full truncate rounded-full" onClick={() => log(asking, envelope.id, word)}>
+              <Button key={envelope.id} primary={envelope.id === usual} className="max-w-full truncate rounded-full" onClick={() => log(asking, envelope.id, word)}>
                 {envelope.name}
               </Button>
             ))}
+            {moneyIn && (
+              <Button className="rounded-full" onClick={() => extra(asking)}>
+                None, it&apos;s extra
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -229,7 +254,7 @@ function Envelopes({ state, today }: Props) {
             <div aria-hidden className="mt-1.5 h-2 overflow-hidden rounded-full bg-line">
               <div
                 className={cn("h-full rounded-full", over > 0 ? "bg-clay" : "bg-moss")}
-                style={{ width: `${over > 0 ? 100 : envelope.limit > 0 ? (used / envelope.limit) * 100 : 0}%` }}
+                style={{ width: `${over > 0 ? 100 : envelope.limit > 0 ? Math.max(0, used / envelope.limit) * 100 : 0}%` }}
               />
             </div>
             {over > 0 && <p className="mt-1 text-sm text-clay">{exactMoney(over)} over</p>}
@@ -299,10 +324,10 @@ function Recent({ state, update, say }: Props) {
               <div className="min-w-0 flex-1 py-1">
                 <p className="break-words">{item.text}</p>
                 <p className="text-sm text-slate">
-                  {item.kind === "planned" ? "Planned" : envelopeName(item.envelope)} · {shortDay(item.date)}
+                  {item.kind === "planned" ? "Planned" : item.kind === "income" ? "Extra money" : envelopeName(item.envelope)} · {shortDay(item.date)}
                 </p>
               </div>
-              {item.kind !== "planned" && (
+              {isEveryday(item) && (
                 <button
                   type="button"
                   aria-expanded={moving === item.id}
@@ -317,7 +342,7 @@ function Recent({ state, update, say }: Props) {
               <RemoveButton
                 label={item.text}
                 onClick={() => {
-                  update((s) => deleteLogItem(s, item.id));
+                  update((s, day) => deleteLogItem(s, item.id, day));
                   say(`Deleted ${item.text}, ${exactMoney(Math.abs(item.amount))}.`);
                 }}
               />
@@ -334,7 +359,7 @@ function Recent({ state, update, say }: Props) {
                       setMoving(null);
                       if (envelope.id === item.envelope) return;
                       update((s) => moveLogItem(s, item.id, envelope.id));
-                      say(item.kind === "match" ? `Moved to ${envelope.name}.` : `Moved to ${envelope.name}. I'll remember.`);
+                      say(item.kind === "match" || item.amount < 0 ? `Moved to ${envelope.name}.` : `Moved to ${envelope.name}. I'll remember.`);
                     }}
                   >
                     {envelope.name}

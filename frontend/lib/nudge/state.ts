@@ -34,12 +34,15 @@ export interface LogItem {
   id: string;
   date: string;
   text: string;
-  /** Money spent. Negative only for planned money that came in. */
+  /** Money spent. Negative for money that came in. */
   amount: number;
   envelope: string;
-  /** "match": found by a bank match. "planned": a goal or What if, so not everyday spending. */
-  kind?: "match" | "planned";
+  /** "match": found by a bank match. "planned": a goal or What if. "income": extra money that isn't for an envelope. */
+  kind?: "match" | "planned" | "income";
 }
+
+/** Everyday spending, including money put back in an envelope. */
+export const isEveryday = (item: LogItem) => item.kind !== "planned" && item.kind !== "income";
 
 export interface Envelope {
   id: string;
@@ -205,7 +208,7 @@ export function readState(value: unknown): NudgeState | null {
       envelopes,
       log: list(saved.log, (l) => ({
         id: text(l.id), date: date(l.date), text: text(l.text), amount: signed(l.amount), envelope: known(text(l.envelope)),
-        ...(l.kind === undefined ? {} : { kind: oneOf(l.kind, ["match", "planned"] as const) }),
+        ...(l.kind === undefined ? {} : { kind: oneOf(l.kind, ["match", "planned", "income"] as const) }),
       })),
       learned: Object.fromEntries(Object.entries(fields(saved.learned)).map(([word, id]) => [word, known(text(id))])),
       paydays: texts(saved.paydays).map(date),

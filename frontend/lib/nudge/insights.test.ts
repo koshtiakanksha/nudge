@@ -14,6 +14,12 @@ describe("insights", () => {
       "Patterns show up here after a week of logging. So far: 1 purchase, $5.",
     ]);
   });
+  it("don't treat money back as purchases", () => {
+    const log = Array.from({ length: 6 }, (_, i) => bought(addDays(WED, -5 * i), "coffee", 5));
+    const back = Array.from({ length: 4 }, (_, i) => bought(addDays(WED, -i), "venmo", -25));
+    expect(text([...log, ...back], "repeat")).toEqual(text(log, "repeat"));
+    expect(text([...log, ...back], "top")).toEqual(text(log, "top"));
+  });
   it("adds up repeat purchases and the biggest envelope", () => {
     const log = Array.from({ length: 6 }, (_, i) => bought(addDays(WED, -5 * i), i % 2 ? "coffee" : "coffee run", 5));
     expect(text(log, "repeat")).toEqual(["Coffee: 6 times in 26 days, $30. That's about $421 a year."]);

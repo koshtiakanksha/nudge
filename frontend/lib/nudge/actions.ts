@@ -1,7 +1,7 @@
 /** Every change the user can make. Each returns a new state and leaves the old one alone. */
 import { add } from "./money";
 import { wordToCorrect, type Purchase } from "./quick-add";
-import { newId, OTHER, type Envelope, type Goal, type LogItem, type NudgeState, type PlannedItem, type RepeatingItem } from "./state";
+import { isEveryday, newId, OTHER, type Envelope, type Goal, type LogItem, type NudgeState, type PlannedItem, type RepeatingItem } from "./state";
 import { replanWeek } from "./week";
 
 /** Purchases from before setup were already out of the starting balance. */
@@ -42,21 +42,30 @@ export function logPurchase(state: NudgeState, purchase: Purchase, envelope: str
   };
 }
 
-export function deleteLogItem(state: NudgeState, id: string): NudgeState {
+/** Extra money that isn't for an envelope. It raises what's safe to spend, spread over the rest of the plan. */
+export function logIncome(state: NudgeState, income: Purchase, today: string): NudgeState {
+  const item: LogItem = { id: newId(), date: income.date, text: income.text, amount: income.amount, envelope: OTHER, kind: "income" };
+  const balance = affectsBalance(state, item) ? add(state.balance, -item.amount) : state.balance;
+  return replanWeek({ ...state, balance, log: [...state.log, item] }, today);
+}
+
+export function deleteLogItem(state: NudgeState, id: string, today: string): NudgeState {
   const item = state.log.find((l) => l.id === id);
   if (!item) return state;
-  return {
+  const next = {
     ...state,
     log: state.log.filter((l) => l !== item),
     balance: affectsBalance(state, item) ? add(state.balance, item.amount) : state.balance,
   };
+  // Everyday spending is already added back when the week is worked out. Other money changes the plan.
+  return isEveryday(item) ? next : replanWeek(next, today);
 }
 
 /** Corrects a purchase's envelope, and what its word goes to from now on. */
 export function moveLogItem(state: NudgeState, id: string, envelope: string): NudgeState {
   const item = state.log.find((l) => l.id === id);
-  if (!item || item.kind === "planned") return state;
-  const word = item.kind === "match" ? null : wordToCorrect(state, item.text);
+  if (!item || !isEveryday(item)) return state;
+  const word = item.kind === "match" || item.amount < 0 ? null : wordToCorrect(state, item.text);
   return {
     ...state,
     log: state.log.map((l) => (l === item ? { ...l, envelope } : l)),

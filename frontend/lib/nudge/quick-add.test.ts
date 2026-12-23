@@ -24,7 +24,19 @@ describe("parsePurchase", () => {
   ])("reads %s", (input, text, amount, date) => {
     expect(parsePurchase(input, WED)).toEqual({ text, amount, date });
   });
-  it.each(["", "coffee", "coffee 0", "7-eleven"])("asks for an amount in %j", (input) => {
+  it.each([
+    ["+25 venmo from priya", "venmo from priya", 25, WED],
+    ["refund 40", "refund", 40, WED],
+    ["+$12.50 walmart yesterday", "walmart", 12.5, "2027-01-05"],
+    ["+ 25 venmo", "venmo", 25, WED],
+    ["venmo +25 for 2 pizzas", "venmo 2 pizzas", 25, WED],
+    ["amazon refund $18 dec 20", "amazon refund", 18, "2026-12-20"],
+    ["priya paid me back 15", "priya paid me back", 15, WED],
+    ["+25", "money in", 25, WED],
+  ])("reads %s as money in", (input, text, amount, date) => {
+    expect(parsePurchase(input, WED)).toEqual({ text, amount: -amount, date });
+  });
+  it.each(["", "coffee", "coffee 0", "+0", "refund", "7-eleven"])("asks for an amount in %j", (input) => {
     expect(parsePurchase(input, WED)).toEqual({ error: 'Add an amount, like "walmart 37"' });
   });
   it("won't log a future date as last year", () => {

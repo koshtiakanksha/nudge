@@ -4,7 +4,7 @@ import { daysBetween, monthStart, mondayOf, weekday } from "./dates";
 import { actualPerWeek, envelopesPerWeek, loggedDays } from "./forecast";
 import { add, money } from "./money";
 import { makeRepeating, nextAfter } from "./schedule";
-import { newId, type Envelope, type LogItem, type NudgeState, type RepeatingItem } from "./state";
+import { isEveryday, newId, type Envelope, type LogItem, type NudgeState, type RepeatingItem } from "./state";
 import { spentBetween } from "./week";
 
 const MIN_PURCHASES = 6;
@@ -29,13 +29,14 @@ function groupBy(items: LogItem[], key: (item: LogItem) => string): [string, Log
 export function envelopeUse(state: NudgeState, today: string): { envelope: Envelope; used: number; over: number }[] {
   return state.envelopes.map((envelope) => {
     const from = envelope.per === "week" ? mondayOf(today) : monthStart(today);
-    const used = total(state.log.filter((l) => l.kind !== "planned" && l.envelope === envelope.id && l.date >= from && l.date <= today));
+    const used = total(state.log.filter((l) => isEveryday(l) && l.envelope === envelope.id && l.date >= from && l.date <= today));
     return { envelope, used, over: Math.max(0, add(used, -envelope.limit)) };
   });
 }
 
 export function insights(state: NudgeState, today: string): Insight[] {
-  const log = state.log.filter((l) => l.kind !== "planned");
+  // Money back isn't a purchase, so patterns leave it out.
+  const log = state.log.filter((l) => isEveryday(l) && l.amount > 0);
   const days = loggedDays(state, today);
   if (log.length < MIN_PURCHASES || days < MIN_DAYS) {
     const count = `${log.length} ${log.length === 1 ? "purchase" : "purchases"}`;
@@ -66,7 +67,7 @@ export function insights(state: NudgeState, today: string): Insight[] {
   const window = Math.min(28, days);
   if (days >= 10) {
     const dates = Array.from({ length: window }, (_, i) => addDays(today, -i));
-    const average = (list: string[]) => add(...list.map((d) => spentBetween(state, d, d))) / list.length;
+    const average = (list: string[]) => Math.max(0, add(...list.map((d) => spentBetween(state, d, d)))) / list.length;
     const weekend = average(dates.filter((d) => weekday(d) >= 5));
     const weekdays = average(dates.filter((d) => weekday(d) < 5));
     const ratio = weekend / weekdays;

@@ -12,7 +12,7 @@ and how far you could safely go. No account, no bank login, no uploads.
 
 - **This week:** what's left in your envelopes, the most you could safely
   spend, quick add
-  ("coffee 4.50"), envelopes, and a check against your real bank balance.
+  ("coffee 4.50", or "+25 venmo" for money back), envelopes, and a check against your real bank balance.
 - **Plan:** where your money is heading, how sure that is, your tightest
   day, goals, and "What if" for things you're thinking about.
 - **Setup:** balance, cushion, bills and income, envelopes, and backup.
