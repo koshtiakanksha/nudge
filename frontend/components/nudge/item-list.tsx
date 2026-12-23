@@ -35,7 +35,7 @@ export function ItemList({ state, today, update, say, month }: Props & { month?:
     if (item.historyOnly) return "History only";
     if (item.kind === "income") return item.source ? "Added automatically" : "Extra money";
     const category = categoryOf(item);
-    if (item.kind === "bill") return category?.type === "saving" ? "Saved automatically" : "Paid automatically";
+    if (item.kind === "bill") return `${{ saving: "Saved", investing: "Invested", spending: "Paid" }[category?.type ?? "spending"]} automatically`;
     return category?.name ?? "Other";
   };
   return (

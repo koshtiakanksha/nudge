@@ -9,7 +9,7 @@ import { OTHER, type NudgeState } from "@/lib/nudge/state";
 import { parseMoney } from "@/lib/student-plan";
 import { Figures } from "./figures";
 import { ItemList } from "./item-list";
-import { AMOUNT_ERROR, Button, Card, Heading, Meter, SelectField, TextField } from "./ui";
+import { AMOUNT_ERROR, Button, Card, Heading, Meter, SelectField, TextField, TYPES } from "./ui";
 import type { Say, Update } from "./use-nudge";
 import { YearChart } from "./year-chart";
 
@@ -118,7 +118,7 @@ export function Year({ state, today, year, first, move, onOpen }: YearProps) {
         <Figures {...view.totals} />
         {view.totals.withoutIncome > 0 && (
           <p className="mt-2 text-sm text-slate">
-            {view.totals.withoutIncome} {view.totals.withoutIncome === 1 ? "month has" : "months have"} no income added, so Saved leaves {view.totals.withoutIncome === 1 ? "it" : "them"} out.
+            {view.totals.withoutIncome} {view.totals.withoutIncome === 1 ? "month has" : "months have"} no income added, so Savings leaves {view.totals.withoutIncome === 1 ? "it" : "them"} out.
           </p>
         )}
       </Card>
@@ -130,14 +130,20 @@ export function Year({ state, today, year, first, move, onOpen }: YearProps) {
           <dl className="divide-y divide-line">
             <div className={row}>
               <dt>
-                Average spent <span className="text-sm text-slate">{stats.count} finished {stats.count === 1 ? "month" : "months"}</span>
+                Average spending <span className="text-sm text-slate">{stats.count} finished {stats.count === 1 ? "month" : "months"}</span>
               </dt>
               <dd className="font-semibold tabular-nums">{money(stats.averageSpent)}</dd>
             </div>
             <div className={row}>
-              <dt>Average saved</dt>
+              <dt>Average savings</dt>
               <dd className="font-semibold tabular-nums">{stats.averageSaved === null ? "–" : money(stats.averageSaved)}</dd>
             </div>
+            {stats.averageInvested > 0 && (
+              <div className={row}>
+                <dt>Average investments</dt>
+                <dd className="font-semibold tabular-nums">{money(stats.averageInvested)}</dd>
+              </div>
+            )}
             <div className={row}>
               <dt>
                 Most spent <span className="text-sm text-slate">{monthName(stats.biggest.month)}</span>
@@ -202,22 +208,27 @@ export function Month({ state, month, current, onType, onDelete }: MonthProps) {
   return (
     <>
       <Card>
-        <Figures {...view} savedLabel={current ? "Saved so far" : undefined} />
+        <Figures {...view} savedLabel={current ? "Savings so far" : undefined} />
         {view.earned === null && <p className="mt-2 text-sm text-slate">No income added for this month. Tap Edit totals to add it.</p>}
         {view.income.length > 0 && (
-          <Section title="Where it came from">
+          <Section title="Income">
             <Amounts rows={view.income} />
           </Section>
         )}
-        <Section title="Where it went">
+        {view.saving.length > 0 && (
+          <Section title="Savings">
+            <Rows rows={view.saving} aside />
+          </Section>
+        )}
+        {view.investing.length > 0 && (
+          <Section title="Investments">
+            <Rows rows={view.investing} aside />
+          </Section>
+        )}
+        <Section title="Spending">
           <Rows rows={view.spending} />
           {view.goals > 0 && <Amounts rows={[{ id: "goals", name: "Goals", amount: view.goals }]} />}
         </Section>
-        {view.saving.length > 0 && (
-          <Section title="Put into savings">
-            <Rows rows={view.saving} saving />
-          </Section>
-        )}
         <p className="mt-3 text-sm text-slate">Compared with today&apos;s amounts. Weekly ones are shown as a month&apos;s worth.</p>
       </Card>
 
@@ -277,7 +288,7 @@ function Amounts({ rows }: { rows: { id: string; name: string; amount: number }[
   );
 }
 
-function Rows({ rows, saving = false }: { rows: CategoryMonth[]; saving?: boolean }) {
+function Rows({ rows, aside = false }: { rows: CategoryMonth[]; aside?: boolean }) {
   return (
     <ul className="mt-2 divide-y divide-line">
       {rows.map(({ category, used, planned, over }) => (
@@ -288,8 +299,8 @@ function Rows({ rows, saving = false }: { rows: CategoryMonth[]; saving?: boolea
               {exactMoney(used)} of {money(planned)}
             </span>
           </div>
-          <Meter used={used} of={planned} over={!saving && over > 0} />
-          {over > 0 && <p className={cn("mt-1 text-sm", saving ? "text-moss" : "text-clay")}>{exactMoney(over)} {saving ? "more than planned" : "over"}</p>}
+          <Meter used={used} of={planned} over={!aside && over > 0} />
+          {over > 0 && <p className={cn("mt-1 text-sm", aside ? "text-moss" : "text-clay")}>{exactMoney(over)} {aside ? "more than planned" : "over"}</p>}
         </li>
       ))}
     </ul>
@@ -363,10 +374,19 @@ export function PastMonthForm({ state, today, update, say, first, onClose }: Pro
               />
             </div>
           )}
-          <h2 className="mb-2 font-medium">Money in</h2>
+          <h2 className="mb-2 font-medium">Income</h2>
           <div className="grid grid-cols-2 gap-3">{incomes.map(({ id, name }) => field(`in:${id}`, name))}</div>
-          <h2 className="mb-2 mt-4 font-medium">Money out</h2>
-          <div className="grid grid-cols-2 gap-3">{categories.map(({ id, name, type }) => field(`out:${id}`, type === "saving" ? `${name} (saved)` : name))}</div>
+          {TYPES.map(({ type, title }) => {
+            const own = categories.filter((c) => c.type === type);
+            return (
+              own.length > 0 && (
+                <div key={type}>
+                  <h2 className="mb-2 mt-4 font-medium">{title}</h2>
+                  <div className="grid grid-cols-2 gap-3">{own.map(({ id, name }) => field(`out:${id}`, name))}</div>
+                </div>
+              )
+            );
+          })}
           {tried && empty && (
             <p role="alert" className="mt-2 text-sm text-clay">
               Add at least one amount.

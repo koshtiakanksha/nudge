@@ -14,8 +14,11 @@ export const loggable = (state: NudgeState) => activeCategories(state).filter((c
 /** Everyday spending, which "Left to spend" is made of. */
 export const isBudget = (category: Category) => category.type === "spending" && !category.removed && !isAutomatic(category);
 
+/** Goes into savings or investments, so it isn't spent. */
+export const isPutAside = (category: Category) => category.type !== "spending";
+
 /** These come out of the plan, so changing one changes what's safe to spend. */
-export const affectsPlan = (category: Category) => category.type === "saving" || isAutomatic(category);
+export const affectsPlan = (category: Category) => isPutAside(category) || isAutomatic(category);
 
 /** Income that's still expected. */
 export const activeIncomes = (state: NudgeState) => state.incomes.filter((i) => !i.removed);
@@ -28,19 +31,20 @@ export const perMonth = (category: Category) => (category.per === "month" || cat
 const INCOME_PER_YEAR: Record<Frequency, number> = { weekly: 52, biweekly: 26, monthly: 12, once: 0 };
 
 /** A usual month: everything that repeats, without one-time items or goals. */
-export function usualMonth(state: NudgeState): { earned: number; spent: number; saved: number; aside: number } {
+export function usualMonth(state: NudgeState): { earned: number; spent: number; invested: number; saved: number; aside: number } {
   const repeating = activeCategories(state).filter((c) => c.per !== "once");
   // A year's worth first, so the only rounding is at the end.
   const total = (type: Category["type"]) => add(repeating.filter((c) => c.type === type).reduce((sum, c) => sum + c.amount * PER_YEAR[c.per], 0) / 12);
   const earned = add(activeIncomes(state).reduce((sum, i) => sum + i.amount * INCOME_PER_YEAR[i.frequency], 0) / 12);
   const spent = total("spending");
-  return { earned, spent, saved: add(earned, -spent), aside: total("saving") };
+  const invested = total("investing");
+  return { earned, spent, invested, saved: add(earned, -spent, -invested), aside: total("saving") };
 }
 
 /** What a logged item counts as once it's in this category. */
 export function kindIn(category: Category | undefined, kind: LogItem["kind"]): LogItem["kind"] {
   if (kind === "bill" || kind === "planned" || kind === "income") return kind;
-  if (category?.type === "saving") return "saving";
+  if (category && isPutAside(category)) return "saving";
   return kind === "saving" ? undefined : kind;
 }
 

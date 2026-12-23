@@ -1,6 +1,6 @@
 /** Income and categories that repeat, and what's still to come. */
 import { addDays, expandRepeatingEvents } from "../runway";
-import { activeCategories, activeIncomes, isAutomatic } from "./categories";
+import { activeCategories, activeIncomes, isAutomatic, isPutAside } from "./categories";
 import { earlier, later, mondayOf, monthEnd, monthStart, sundayOf } from "./dates";
 import { add } from "./money";
 import { newId, OTHER, type Category, type Frequency, type Goal, type LogItem, type NudgeState, type Per, type RepeatingItem } from "./state";
@@ -108,13 +108,13 @@ export const paidInto = (state: NudgeState, id: string, from: string, to: string
   add(...state.log.filter((l) => l.category === id && l.kind !== "planned" && l.kind !== "income" && l.date >= from && l.date <= to).map((l) => l.amount));
 
 /**
- * Saving without a due date is set aside by the end of each week or month, less
+ * Savings and investments without a due date are set aside by the end of each week or month, less
  * what's already been put in, so it doesn't look free to spend.
  */
 function savingToCome(state: NudgeState, today: string, end: string): UpcomingEvent[] {
   const events: UpcomingEvent[] = [];
   for (const item of activeCategories(state)) {
-    if (item.type !== "saving" || isAutomatic(item)) continue;
+    if (!isPutAside(item) || isAutomatic(item)) continue;
     const [start, last] = item.per === "month" ? [monthStart, monthEnd] : [mondayOf, sundayOf];
     let left = Math.max(0, add(item.amount, -paidInto(state, item.id, start(today), today)));
     for (let date = last(today); date <= end; date = last(addDays(date, 1))) {
@@ -139,7 +139,7 @@ export function upcoming(state: NudgeState, today: string): UpcomingEvent[] {
     for (const date of datesOf(item, tomorrow, end)) events.push({ date, amount: item.amount, name: item.name, kind: "income" });
   }
   for (const item of dated(state)) {
-    for (const date of datesOf(item, tomorrow, end)) events.push({ date, amount: -item.amount, name: item.name, kind: item.type === "saving" ? "saving" : "bill" });
+    for (const date of datesOf(item, tomorrow, end)) events.push({ date, amount: -item.amount, name: item.name, kind: isPutAside(item) ? "saving" : "bill" });
   }
   events.push(...savingToCome(state, today, end));
   for (const goal of state.goals) {

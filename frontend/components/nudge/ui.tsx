@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/format";
-import type { Per } from "@/lib/nudge/state";
+import type { Category, Per } from "@/lib/nudge/state";
 import { parseMoney } from "@/lib/student-plan";
 
 export const AMOUNT_ERROR = "Enter an amount like 120 or 120.50";
@@ -18,6 +18,13 @@ export function Card({ children, className }: { children: React.ReactNode; class
 export function Heading({ children }: { children: React.ReactNode }) {
   return <h2 className="mb-2 mt-6 font-display text-lg font-semibold">{children}</h2>;
 }
+
+/** The four sections, in the order they're shown. Income isn't a category, so it isn't here. */
+export const TYPES: { type: Category["type"]; title: string }[] = [
+  { type: "saving", title: "Savings" },
+  { type: "investing", title: "Investments" },
+  { type: "spending", title: "Spending" },
+];
 
 export const PER_TEXT: Record<Per, string> = { week: "week", biweekly: "2 weeks", month: "month", once: "one time" };
 

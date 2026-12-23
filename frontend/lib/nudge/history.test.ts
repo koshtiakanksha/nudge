@@ -87,7 +87,7 @@ describe("yearView", () => {
   it("has twelve months, split by the categories used, with Other last", () => {
     expect(view.months).toHaveLength(12);
     expect(view.groups.map((g) => g.name)).toEqual(["Groceries", "Eating out", "Other"]);
-    expect(view.months[1]).toEqual({ month: "2027-02", source: "typed", earned: null, spent: 450, saved: null, aside: 0, parts: [420, 0, 30], future: false });
+    expect(view.months[1]).toEqual({ month: "2027-02", source: "typed", earned: null, spent: 450, invested: 0, saved: null, aside: 0, parts: [420, 0, 30], future: false });
     expect(view.months.map((m) => m.future)).toEqual([...Array(3).fill(false), ...Array(9).fill(true)]);
   });
   it("averages finished months, leaving out this one and empty ones", () => {
@@ -149,10 +149,17 @@ describe("money in and saved", () => {
   it("keeps the name of an income that was removed", () => {
     expect(monthView(removeIncome(paid, "pay", "2027-02-01"), "2027-01").income).toEqual([{ id: "pay", name: "Pay", amount: 800 }]);
   });
+  it("keeps investments apart, so the four sections add up", () => {
+    const bills = [makeBill("etf", "Index fund", 100, "month", "2027-02-05", "investing"), makeBill("em", "Emergency fund", 50, "month", "2027-02-05", "saving")];
+    const state = savePastMonth(stateWith({ bills }), NOV, { groc: 300, etf: 100, em: 50 }, { pay: 800 });
+    expect(monthSpending(state, NOV)).toMatchObject({ earned: 800, spent: 300, invested: 100, saved: 400, aside: 50 });
+    expect(monthView(state, NOV).investing.map((r) => [r.category.name, r.used])).toEqual([["Index fund", 100]]);
+    expect(yearView(state, "2026", WED)).toMatchObject({ totals: { earned: 800, spent: 300, invested: 100, saved: 400 }, stats: { averageInvested: 100, averageSaved: 400 } });
+  });
   it("adds up the year, leaving months without income out of saved", () => {
     const state = savePastMonth(savePastMonth(stateWith(), "2026-10", { eat: 100 }, { pay: 300 }), NOV, { eat: 999 });
-    expect(yearView(state, "2026", WED).totals).toEqual({ earned: 300, spent: 1099, saved: 200, aside: 0, withoutIncome: 1 });
-    expect(yearView(state, "2025", WED).totals).toEqual({ earned: null, spent: 0, saved: null, aside: 0, withoutIncome: 0 });
+    expect(yearView(state, "2026", WED).totals).toEqual({ earned: 300, spent: 1099, invested: 0, saved: 200, aside: 0, withoutIncome: 1 });
+    expect(yearView(state, "2025", WED).totals).toEqual({ earned: null, spent: 0, invested: 0, saved: null, aside: 0, withoutIncome: 0 });
   });
 });
 

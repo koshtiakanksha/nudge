@@ -15,7 +15,7 @@ import { Categories } from "./categories";
 import { Figures } from "./figures";
 import { HomeScreenGuide } from "./home-screen-guide";
 import { firstDay, inRange, lastDay, oneTimeAdded, oneTimeNote } from "./one-time";
-import { AMOUNT_ERROR, Button, Card, Heading, RemoveButton, SavedAmount, SelectField, TextField } from "./ui";
+import { AMOUNT_ERROR, Button, Card, Heading, RemoveButton, SavedAmount, SelectField, TextField, TYPES } from "./ui";
 import type { Say, Update } from "./use-nudge";
 
 const FREQUENCY: Record<Frequency, string> = { monthly: "Monthly", biweekly: "Every 2 weeks", weekly: "Weekly", once: "One time" };
@@ -37,6 +37,8 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
   const [balanceMissing, setBalanceMissing] = useState(false);
   const entered = balanceEntered || state.setupDone || bankMoney(state) !== 0;
   const hasData = entered || state.incomes.length > 0 || state.categories.some(isAutomatic);
+
+  const month = usualMonth(state);
 
   const finish = () => {
     if (!entered) return setBalanceMissing(true);
@@ -76,7 +78,7 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
         )}
       </Card>
 
-      <Heading>Money coming in</Heading>
+      <SectionHeading title="Income" total={month.earned} />
       {activeIncomes(state).length > 0 && <p className="mb-2 text-sm text-slate">Tap one to change it.</p>}
       <Incomes state={state} today={today} update={update} say={say} />
       <Card className="mt-3">
@@ -84,9 +86,12 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
         <IncomeForm income={null} today={today} end={state.end} update={update} say={say} />
       </Card>
 
-      <Heading>Categories</Heading>
-      <p className="mb-2 text-sm text-slate">Everything you pay for or put aside: rent, groceries, investing. Tap one to change it.</p>
-      <Categories state={state} today={today} update={update} say={say} />
+      {TYPES.map(({ type, title }) => (
+        <section key={type}>
+          <SectionHeading title={title} total={{ saving: month.aside, investing: month.invested, spending: month.spent }[type]} />
+          <Categories type={type} state={state} today={today} update={update} say={say} />
+        </section>
+      ))}
 
       <Heading>Your usual month</Heading>
       <UsualMonth state={state} />
@@ -178,17 +183,31 @@ function EndDate({ state, today, update }: { state: NudgeState; today: string; u
   );
 }
 
+/** With what the section comes to in a usual month. */
+function SectionHeading({ title, total }: { title: string; total: number }) {
+  return (
+    <div className="mb-2 mt-6 flex items-baseline justify-between gap-3">
+      <h2 className="font-display text-lg font-semibold">{title}</h2>
+      {total > 0 && (
+        <p className="text-sm text-slate">
+          <span className="font-semibold text-ink">{exactMoney(total)}</span> {title === "Savings" ? "set aside " : ""}a month
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** What everything above adds up to. */
 export function UsualMonth({ state }: { state: NudgeState }) {
   const month = usualMonth(state);
   return (
     <Card>
       <div aria-live="polite">
-        {month.earned > 0 ? <Figures {...month} savedLabel={month.saved < 0 ? "Not enough coming in" : "You could save"} planned /> : <Figures {...month} earned={null} saved={null} planned />}
+        {month.earned > 0 ? <Figures {...month} planned /> : <Figures {...month} earned={null} saved={null} planned />}
       </div>
       <p className="mt-3 text-sm text-slate">
         {month.earned > 0 ? "" : "Add income that repeats to see what you could save. "}
-        Weekly amounts are counted as a month&apos;s worth. One-time items and goals aren&apos;t included.
+        Savings is what you don&apos;t spend or invest. Weekly amounts are counted as a month&apos;s worth. One-time items and goals aren&apos;t included.
       </p>
     </Card>
   );

@@ -3,7 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { cn } from "@/lib/format";
 import { answerGoal, logIncome, logPurchase, logUnsorted, matchBank, sortItem, toSort } from "@/lib/nudge/actions";
-import { loggable } from "@/lib/nudge/categories";
+import { isPutAside, loggable } from "@/lib/nudge/categories";
 import { shortDay } from "@/lib/nudge/dates";
 import { actualPerWeek, budgetPerWeek } from "@/lib/nudge/forecast";
 import { categoryUse } from "@/lib/nudge/insights";
@@ -310,17 +310,18 @@ function Categories({ state, today }: Props) {
     <Card className="py-1">
       <ul className="divide-y divide-line">
         {categoryUse(state, today).map(({ category, used, over }) => {
-          const saving = category.type === "saving";
+          const aside = isPutAside(category);
           return (
             <li key={category.id} className="py-3">
               <div className="flex items-baseline justify-between gap-3">
                 <span className="min-w-0 break-words font-medium">{category.name}</span>
                 <span className="shrink-0 text-sm text-slate">
-                  {exactMoney(used)} {saving && "saved "}of {exactMoney(category.amount)} /{PER_TEXT[category.per]}
+                  {exactMoney(used)} {category.type === "saving" && "saved "}
+                  {category.type === "investing" && "invested "}of {exactMoney(category.amount)} /{PER_TEXT[category.per]}
                 </span>
               </div>
-              <Meter used={used} of={category.amount} over={!saving && over > 0} />
-              {over > 0 && !saving && <p className="mt-1 text-sm text-clay">{exactMoney(over)} over</p>}
+              <Meter used={used} of={category.amount} over={!aside && over > 0} />
+              {over > 0 && !aside && <p className="mt-1 text-sm text-clay">{exactMoney(over)} over</p>}
             </li>
           );
         })}

@@ -34,7 +34,7 @@ export interface LogItem {
   category: string;
   /**
    * "match": found by a bank match. "bill": paid itself on its due date.
-   * "saving": put aside, not spent. "planned": a goal.
+   * "saving": put into savings or investments, not spent. "planned": a goal.
    * "income": money in that isn't for a category.
    */
   kind?: "match" | "bill" | "saving" | "planned" | "income";
@@ -69,8 +69,8 @@ export interface Category {
   /** What to expect. For a bill that varies, an estimate. */
   amount: number;
   per: Per;
-  /** Saving is put aside, so it's shown as saved and never as spent. */
-  type: "spending" | "saving";
+  /** Saving and investing are put aside, so they never count as spent. */
+  type: "spending" | "saving" | "investing";
   /** The next due date. With one, it pays itself. Without one, purchases are logged by hand. */
   next?: string;
   /** Monthly with a due date only: the intended day, as for income. */
@@ -243,7 +243,7 @@ function category(item: Fields): Category {
   const day = next && base.per === "month" ? check(Number.isInteger(item.dayOfMonth) && signed(item.dayOfMonth) >= 1 && signed(item.dayOfMonth) <= 31, item.dayOfMonth as number) : null;
   return {
     ...base,
-    type: oneOf(item.type, ["spending", "saving"] as const),
+    type: oneOf(item.type, ["spending", "saving", "investing"] as const),
     ...(next ? { next } : {}),
     ...(day ? { dayOfMonth: day } : {}),
     ...(item.removed === true ? { removed: true as const } : {}),
@@ -269,12 +269,21 @@ function readCategories(saved: Fields): Category[] {
   return categories;
 }
 
-/** A complete state, or null if anything in it is missing or unreadable. */
-export function readState(value: unknown): NudgeState | null {
+const INVESTMENTS = /\b(invest\w*|stocks?|etfs?|index funds?|401k|roth|ira|brokerage|crypto|bitcoin|robinhood|fidelity|vanguard|schwab)\b/i;
+
+/** Before format 4, investments were kept as saving. The name is the only way to tell. */
+const splitInvesting = (item: Category): Category => (item.type === "saving" && INVESTMENTS.test(item.name) ? { ...item, type: "investing" } : item);
+
+/**
+ * A complete state, or null if anything in it is missing or unreadable. The
+ * format is in the data itself, except in a backup, which has it outside.
+ */
+export function readState(value: unknown, backupFormat?: number): NudgeState | null {
   try {
     const saved = fields(value);
+    const format = backupFormat ?? (typeof saved.format === "number" ? saved.format : 3); // 3 and earlier didn't always say
     const plans = readPlans(saved);
-    const current = readCategories(saved);
+    const current = format < 4 ? readCategories(saved).map(splitInvesting) : readCategories(saved);
     const categories = [...current.filter((c) => c.id !== OTHER), ...plans.categories, ...current.filter((c) => c.id === OTHER)];
     const incomes = [...list(saved.incomes, repeating), ...plans.incomes];
     const knownIncome = (id: string) => (incomes.some((i) => i.id === id) ? id : OTHER);
@@ -318,7 +327,7 @@ export function readState(value: unknown): NudgeState | null {
  * FORMAT, teach readState the old one, and add a sample to saved-formats.test.ts.
  */
 export const STORAGE_KEY = "nudge.app.v3";
-const FORMAT = 3;
+const FORMAT = 4;
 /** Earlier formats, newest first: with Coming up items, and with bills and envelopes. Read once and never written, so they're still there if anything goes wrong. */
 export const OLD_KEYS = ["nudge.app.v2", "nudge.app.v1"];
 type Store = Pick<Storage, "getItem" | "setItem">;
@@ -366,7 +375,7 @@ export function loadState(store: Store): Loaded {
 // --- Backup file ------------------------------------------------------------
 
 const BACKUP_VERSION = FORMAT;
-const OLD_VERSIONS: unknown[] = [1, 2]; // readState turns their bills, envelopes and Coming up items into what they are now
+const OLD_VERSIONS: unknown[] = [1, 2, 3]; // readState turns what they hold into what it is now
 const BACKUP_DAYS = 7;
 
 /** True when the last backup, or setup if there isn't one, was more than a week ago. */
@@ -395,6 +404,6 @@ export function importBackup(fileText: string): { state: NudgeState } | { error:
   }
   if (file.app !== "nudge") return notBackup;
   if (file.version !== BACKUP_VERSION && !OLD_VERSIONS.includes(file.version)) return { error: "That backup was made by a different version of Nudge." };
-  const state = readState(file.state);
+  const state = readState(file.state, file.version as number);
   return state ? { state } : { error: "That backup is damaged, so nothing was changed." };
 }

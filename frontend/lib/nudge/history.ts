@@ -51,7 +51,9 @@ export interface MonthSpending {
   /** Money in. Null if it isn't known, because the month was typed without any. */
   earned: number | null;
   spent: number;
-  /** Money in minus what was spent, so it includes what's still in the account. Negative if more went out. */
+  /** Put into investments. */
+  invested: number;
+  /** Money in that wasn't spent or invested, so it includes what's still in the account. Negative if more went out. */
   saved: number | null;
   /** The part put into Saving categories. */
   aside: number;
@@ -81,7 +83,8 @@ export function monthSpending(state: NudgeState, month: string): MonthSpending {
   const spent = add(totalOf("spending"), goals);
   const known = source === "logged" || typed?.income || income.length > 0;
   const earned = known ? add(...Object.values(byIncome)) : null;
-  return { source, earned, spent, saved: earned === null ? null : add(earned, -spent), aside: totalOf("saving"), goals, byCategory, byIncome };
+  const invested = totalOf("investing");
+  return { source, earned, spent, invested, saved: earned === null ? null : add(earned, -spent, -invested), aside: totalOf("saving"), goals, byCategory, byIncome };
 }
 
 export interface CategoryMonth {
@@ -95,6 +98,7 @@ export interface MonthView extends MonthSpending {
   income: { id: string; name: string; amount: number }[];
   spending: CategoryMonth[];
   saving: CategoryMonth[];
+  investing: CategoryMonth[];
   repeats: { name: string; times: number; total: number }[];
 }
 
@@ -120,6 +124,7 @@ export function monthView(state: NudgeState, month: string): MonthView {
       .filter((row) => row.amount !== 0),
     spending: rows("spending"),
     saving: rows("saving"),
+    investing: rows("investing"),
     repeats: Array.from(groups)
       .filter(([, items]) => items.length >= 2)
       .map(([word, items]) => ({ name: word.charAt(0).toUpperCase() + word.slice(1), times: items.length, total: add(...items.map((l) => l.amount)) }))
@@ -145,6 +150,7 @@ export interface YearMonth {
   source: MonthSpending["source"];
   earned: number | null;
   spent: number;
+  invested: number;
   saved: number | null;
   aside: number;
   /** What was spent on each of the view's groups. Never negative, so they can be drawn. */
@@ -159,9 +165,9 @@ export interface YearView {
   /** Amounts with a gridline, from $0 up. */
   ticks: number[];
   /** The whole year so far. Saved only counts months with income, or it would look worse than it was. */
-  totals: { earned: number | null; spent: number; saved: number | null; aside: number; withoutIncome: number };
+  totals: { earned: number | null; spent: number; invested: number; saved: number | null; aside: number; withoutIncome: number };
   /** Finished months only, since this one is still going. Null if there are none. Average saved needs months with income. */
-  stats: { count: number; averageSpent: number; averageSaved: number | null; biggest: YearMonth; smallest: YearMonth } | null;
+  stats: { count: number; averageSpent: number; averageInvested: number; averageSaved: number | null; biggest: YearMonth; smallest: YearMonth } | null;
 }
 
 export function yearView(state: NudgeState, year: string, today: string): YearView {
@@ -177,15 +183,15 @@ export function yearView(state: NudgeState, year: string, today: string): YearVi
   const now = monthOf(today);
   const months = Array.from({ length: 12 }, (_, i): YearMonth => {
     const month = addMonths(`${year}-01`, i);
-    const { source, earned, spent, saved, aside, goals, byCategory } = monthSpending(state, month);
+    const { source, earned, spent, invested, saved, aside, goals, byCategory } = monthSpending(state, month);
     const parts = [...named.map((c) => byCategory[c.id]), add(goals, ...rest.map((c) => byCategory[c.id]))].map((amount) => Math.max(0, amount));
-    return { month, source, earned, spent, saved, aside, parts, future: month > now };
+    return { month, source, earned, spent, invested, saved, aside, parts, future: month > now };
   });
-  const highest = Math.max(1, ...months.map((m) => Math.max(m.saved ?? 0, add(...m.parts))));
+  const highest = Math.max(1, ...months.map((m) => Math.max(add(Math.max(0, m.saved ?? 0), m.invested), add(...m.parts))));
   const step = roundUp(highest / 4);
   const filled = months.filter((m) => m.source);
   const withIncome = filled.filter((m) => m.earned !== null);
-  const total = (list: YearMonth[], field: "earned" | "spent" | "saved" | "aside") => add(...list.map((m) => m[field] ?? 0));
+  const total = (list: YearMonth[], field: "earned" | "spent" | "invested" | "saved" | "aside") => add(...list.map((m) => m[field] ?? 0));
   const done = months.filter((m) => m.source && m.month < now);
   const doneWithIncome = done.filter((m) => m.earned !== null);
   return {
@@ -195,6 +201,7 @@ export function yearView(state: NudgeState, year: string, today: string): YearVi
     totals: {
       earned: withIncome.length > 0 ? total(withIncome, "earned") : null,
       spent: total(filled, "spent"),
+      invested: total(filled, "invested"),
       saved: withIncome.length > 0 ? total(withIncome, "saved") : null,
       // Both parts of the note under Saved have to come from the same months.
       aside: total(withIncome.length > 0 ? withIncome : filled, "aside"),
@@ -206,6 +213,7 @@ export function yearView(state: NudgeState, year: string, today: string): YearVi
         : {
             count: done.length,
             averageSpent: add(...done.map((m) => m.spent)) / done.length,
+            averageInvested: total(done, "invested") / done.length,
             averageSaved: doneWithIncome.length > 0 ? total(doneWithIncome, "saved") / doneWithIncome.length : null,
             biggest: done.reduce((a, b) => (b.spent > a.spent ? b : a)),
             smallest: done.reduce((a, b) => (b.spent < a.spent ? b : a)),
