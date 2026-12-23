@@ -20,6 +20,9 @@ and how far you could safely go. No account, no bank login, no uploads.
 - **Quick page (`/quick`):** fill in a few blanks and see whether your
   money lasts. Nothing else to set up.
 
+You can add it to your Home Screen, where it opens full screen and works
+with no signal. Setup has the steps for iPhone.
+
 Your numbers stay in your browser (localStorage) and are never sent to a
 server. That also means they don't sync between devices and a browser can
 clear them, so Setup has Export and Import to keep a backup file.
@@ -43,6 +46,9 @@ clear them, so Setup has Export and Import to keep a backup file.
 
 The maths is plain TypeScript in `frontend/lib/nudge/` and
 `frontend/lib/runway.ts`. It works in whole cents and has no AI in it.
+
+Offline, `frontend/public/sw.js` stores the pages and the files they load. It
+only runs in production builds, and never stores what you type.
 
 ### Run it
 

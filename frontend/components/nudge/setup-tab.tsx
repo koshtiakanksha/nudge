@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { addEnvelope, addRepeating, bankMoney, editPlan, finishSetup, removeEnvelope, removeFromPlan, setBankMoney, setCardOwed, setEnvelopeLimit } from "@/lib/nudge/actions";
 import { isDate, shortDay } from "@/lib/nudge/dates";
+import { saveFile } from "@/lib/nudge/device";
 import { exactMoney } from "@/lib/nudge/money";
 import { makeRepeating } from "@/lib/nudge/schedule";
 import { blankState, exportBackup, importBackup, newId, OTHER, type Frequency, type NudgeState, type RepeatingItem } from "@/lib/nudge/state";
 import { addDays } from "@/lib/runway";
 import { parseMoney } from "@/lib/student-plan";
+import { HomeScreenGuide } from "./home-screen-guide";
 import { AMOUNT_ERROR, Button, Card, Heading, RemoveButton, SavedAmount, SelectField, TextField } from "./ui";
 import type { Update } from "./use-nudge";
 
@@ -30,6 +32,7 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
   const [balanceEntered, setBalanceEntered] = useState(false);
   const [balanceMissing, setBalanceMissing] = useState(false);
   const entered = balanceEntered || state.setupDone || bankMoney(state) !== 0;
+  const hasData = entered || state.incomes.length + state.bills.length > 0;
 
   const finish = () => {
     if (!entered) return setBalanceMissing(true);
@@ -41,6 +44,7 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
     <>
       <h1 className="font-display text-2xl font-semibold leading-tight">{state.setupDone ? "Setup" : "Set up once"}</h1>
       <p className="mt-1 text-sm text-slate">Income and bills fill themselves in after this. No bank login.</p>
+      {!state.setupDone && <HomeScreenGuide hasNumbers={hasData} />}
 
       <Card className="mt-4 grid grid-cols-2 gap-3">
         <SavedAmount
@@ -118,6 +122,12 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
         </>
       )}
 
+      {state.setupDone && (
+        <div className="mt-6">
+          <HomeScreenGuide hasNumbers />
+        </div>
+      )}
+
       <Heading>Backup</Heading>
       <Card>
         <p className="text-sm text-slate">
@@ -128,7 +138,7 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
         {state.lastBackup && <p className="mt-2 text-sm text-slate">Last exported {state.lastBackup === today ? "today" : shortDay(state.lastBackup)}.</p>}
         <div className="mt-3 grid grid-cols-2 items-start gap-3">
           <ExportButton state={state} today={today} update={update} say={say} />
-          <ImportButton hasData={entered || state.incomes.length + state.bills.length > 0} replace={replace} say={say} />
+          <ImportButton hasData={hasData} replace={replace} say={say} />
         </div>
       </Card>
 
@@ -311,19 +321,14 @@ export function ImportButton({ hasData, replace, say }: { hasData: boolean; repl
 
 /** Also used by the reminder on This week. */
 export function ExportButton({ state, today, update, say, primary }: { state: NudgeState; today: string; update: Update; say: (message: string) => void; primary?: boolean }) {
-  const download = () => {
+  const save = async () => {
     const { fileName, text } = exportBackup(state, today);
-    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fileName;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10_000); // some browsers read it after the click
+    if (!(await saveFile(fileName, text))) return;
     update((s, day) => ({ ...s, lastBackup: day }));
     say(`Exported ${fileName}`);
   };
   return (
-    <Button primary={primary} className="w-full" onClick={download}>
+    <Button primary={primary} className="w-full" onClick={save}>
       Export
     </Button>
   );
