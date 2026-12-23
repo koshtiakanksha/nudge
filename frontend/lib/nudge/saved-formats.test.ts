@@ -35,10 +35,11 @@ const v3 = {
 };
 
 const v4 = { format: 4, ...v3 };
+const v5 = { format: 5, ...v3, budget: 900, investGoals: [{ from: "2027-01", amount: 100 }], recapSeen: "2026-12" };
 
 const browser = (saved: Record<string, string>) => ({ saved, getItem: (key: string) => saved[key] ?? null, setItem: (key: string, value: string) => void (saved[key] = value) });
 
-describe.each([["nudge.app.v1", 1, v1], ["nudge.app.v2", 2, v2], ["nudge.app.v3", 3, v3], ["nudge.app.v3", 4, v4]] as const)("%s, format %i", (key, version, sample) => {
+describe.each([["nudge.app.v1", 1, v1], ["nudge.app.v2", 2, v2], ["nudge.app.v3", 3, v3], ["nudge.app.v3", 4, v4], ["nudge.app.v3", 5, v5]] as const)("%s, format %i", (key, version, sample) => {
   it("keeps everything when opened, and after saving again", () => {
     const store = browser({ [key]: JSON.stringify(sample) });
     const loaded = loadState(store);
@@ -57,6 +58,13 @@ describe.each([["nudge.app.v1", 1, v1], ["nudge.app.v2", 2, v2], ["nudge.app.v3"
     const loaded = loadState(store);
     expect(importBackup(JSON.stringify({ app: "nudge", version, exportedOn: "2027-01-05", state: sample }))).toEqual({ state: loaded.status === "ok" && loaded.state });
   });
+});
+
+it("keeps the budget, invest goal, and which category a repeat is in", () => {
+  const repeat = { id: "n", name: "Netflix", amount: 15, per: "month", type: "spending", next: "2027-01-20", dayOfMonth: 20, into: "eat" };
+  const loaded = loadState(browser({ [STORAGE_KEY]: JSON.stringify({ ...v5, categories: [repeat, ...categories] }) }));
+  expect(loaded).toMatchObject({ state: { budget: 900, investGoals: v5.investGoals, recapSeen: "2026-12" } });
+  expect(loaded.status === "ok" && loaded.state.categories[0]).toEqual(repeat);
 });
 
 describe("investments", () => {

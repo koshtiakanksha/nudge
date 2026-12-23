@@ -44,6 +44,10 @@ export interface LogItem {
   source?: string;
   /** Added with a date in the past, so the balance already includes it. */
   historyOnly?: true;
+  /** Added to a month whose totals were typed in, so it counts on top of them. */
+  onTop?: true;
+  /** Added by the user, though its kind usually adds itself. */
+  byHand?: true;
 }
 
 /** Everyday spending, including money put back in a category. */
@@ -75,8 +79,20 @@ export interface Category {
   next?: string;
   /** Monthly with a due date only: the intended day, as for income. */
   dayOfMonth?: number;
+  /** A payment that repeats, or is still to come: the category it counts under. */
+  into?: string;
   /** Taken off the list, but still needed to show past months. */
   removed?: true;
+}
+
+/** What to invest each month, from a month on. */
+export interface InvestGoal {
+  /** "YYYY-MM" */
+  from: string;
+  /** 0 for no goal. */
+  amount: number;
+  /** Anything still waiting from before was let go. */
+  fresh?: true;
 }
 
 /** The numbers behind this week's amount, saved with it so the explanation always matches. */
@@ -124,6 +140,12 @@ export interface NudgeState {
   lastMatch: string | null;
   lastBackup: string | null;
   history: PastMonth[];
+  /** The most to spend in a month, or null for none. Missing until older data is upgraded, when each category has its own. */
+  budget?: number | null;
+  /** Oldest first. Missing until older data is upgraded, when each category has its own. */
+  investGoals?: InvestGoal[];
+  /** The last month whose recap was closed, "YYYY-MM". */
+  recapSeen?: string;
 }
 
 /** Catches purchases without a better home, so it can't be removed. */
@@ -140,11 +162,13 @@ export function blankState(today: string): NudgeState {
     incomes: [],
     goals: [],
     categories: [
-      { id: "groc", name: "Groceries", amount: 60, per: "week", type: "spending" },
-      { id: "eat", name: "Eating out", amount: 35, per: "week", type: "spending" },
-      { id: "fun", name: "Fun", amount: 25, per: "week", type: "spending" },
-      { id: "shop", name: "Shopping", amount: 60, per: "month", type: "spending" },
-      { id: OTHER, name: "Other", amount: 20, per: "week", type: "spending" },
+      { id: "home", name: "Rent", amount: 0, per: "month", type: "spending" },
+      { id: "groc", name: "Groceries", amount: 0, per: "month", type: "spending" },
+      { id: "eat", name: "Eating out", amount: 0, per: "month", type: "spending" },
+      { id: "ride", name: "Transport", amount: 0, per: "month", type: "spending" },
+      { id: "shop", name: "Shopping", amount: 0, per: "month", type: "spending" },
+      { id: "fun", name: "Fun", amount: 0, per: "month", type: "spending" },
+      { id: OTHER, name: "Other", amount: 0, per: "month", type: "spending" },
     ],
     log: [],
     learned: {},
@@ -154,6 +178,8 @@ export function blankState(today: string): NudgeState {
     lastMatch: null,
     lastBackup: null,
     history: [],
+    budget: null,
+    investGoals: [],
   };
 }
 
@@ -180,6 +206,7 @@ const amount = (value: unknown) => check(signed(value) >= 0, value as number);
 const optional = <T>(value: unknown, read: (value: unknown) => T): T | null => (value === undefined || value === null ? null : read(value));
 // The year limits stop a damaged file from asking for thousands of years of forecast.
 const date = (value: unknown) => check(isDate(value) && value >= "2000-01-01" && value < "2100-01-01", value as string);
+const month = (value: unknown) => date(`${text(value)}-01`).slice(0, 7);
 const oneOf = <T extends string>(value: unknown, options: readonly T[]) => check(options.includes(value as T), value as T);
 
 function repeating(item: Fields): RepeatingItem {
@@ -221,7 +248,7 @@ function pastMonth(past: Fields, category: (id: string) => string, source: (id: 
     return totals;
   };
   const income = optional(past.income, (value) => read(value, source)); // not in months typed before income was asked for
-  return { month: date(`${text(past.month)}-01`).slice(0, 7), totals: read(past.totals, category), ...(income ? { income } : {}) };
+  return { month: month(past.month), totals: read(past.totals, category), ...(income ? { income } : {}) };
 }
 
 /** Coming up items, from before they became one-time income and categories. */
@@ -246,6 +273,7 @@ function category(item: Fields): Category {
     type: oneOf(item.type, ["spending", "saving", "investing"] as const),
     ...(next ? { next } : {}),
     ...(day ? { dayOfMonth: day } : {}),
+    ...(typeof item.into === "string" ? { into: item.into } : {}),
     ...(item.removed === true ? { removed: true as const } : {}),
   };
 }
@@ -284,7 +312,8 @@ export function readState(value: unknown, backupFormat?: number): NudgeState | n
     const format = backupFormat ?? (typeof saved.format === "number" ? saved.format : 3); // 3 and earlier didn't always say
     const plans = readPlans(saved);
     const current = format < 4 ? readCategories(saved).map(splitInvesting) : readCategories(saved);
-    const categories = [...current.filter((c) => c.id !== OTHER), ...plans.categories, ...current.filter((c) => c.id === OTHER)];
+    const ordered = [...current.filter((c) => c.id !== OTHER), ...plans.categories, ...current.filter((c) => c.id === OTHER)];
+    const categories = ordered.map((c) => (c.into === undefined || ordered.some((other) => other.id === c.into) ? c : { ...c, into: OTHER }));
     const incomes = [...list(saved.incomes, repeating), ...plans.incomes];
     const knownIncome = (id: string) => (incomes.some((i) => i.id === id) ? id : OTHER);
     const known = (id: string) => (categories.some((e) => e.id === id) ? id : OTHER);
@@ -304,6 +333,8 @@ export function readState(value: unknown, backupFormat?: number): NudgeState | n
         ...(l.unsorted === true ? { unsorted: true as const } : {}),
         ...(typeof l.source === "string" ? { source: knownIncome(l.source) } : {}),
         ...(l.historyOnly === true ? { historyOnly: true as const } : {}),
+        ...(l.onTop === true ? { onTop: true as const } : {}),
+        ...(l.byHand === true ? { byHand: true as const } : {}),
       })),
       learned: Object.fromEntries(Object.entries(fields(saved.learned)).map(([word, id]) => [word, known(text(id))])),
       paydays: texts(saved.paydays).map(date),
@@ -312,6 +343,11 @@ export function readState(value: unknown, backupFormat?: number): NudgeState | n
       lastMatch: saved.lastMatch === null ? null : date(saved.lastMatch),
       lastBackup: optional(saved.lastBackup, date),
       history: optional(saved.history, (value) => list(value, (past) => pastMonth(past, known, knownIncome))) ?? [],
+      ...(saved.budget === undefined ? {} : { budget: optional(saved.budget, amount) }),
+      ...(saved.investGoals === undefined
+        ? {}
+        : { investGoals: list(saved.investGoals, (g) => ({ from: month(g.from), amount: amount(g.amount), ...(g.fresh === true ? { fresh: true as const } : {}) })) }),
+      ...(saved.recapSeen === undefined ? {} : { recapSeen: month(saved.recapSeen) }),
     };
   } catch (error) {
     if (error instanceof BadData) return null;
@@ -327,15 +363,17 @@ export function readState(value: unknown, backupFormat?: number): NudgeState | n
  * FORMAT, teach readState the old one, and add a sample to saved-formats.test.ts.
  */
 export const STORAGE_KEY = "nudge.app.v3";
-const FORMAT = 4;
+const FORMAT = 5;
 /** Earlier formats, newest first: with Coming up items, and with bills and envelopes. Read once and never written, so they're still there if anything goes wrong. */
 export const OLD_KEYS = ["nudge.app.v2", "nudge.app.v1"];
+/** What was saved just before the move to one monthly budget. Written once, in case it's ever needed. */
+export const SAFE_COPY = "nudge.app.before-5";
 type Store = Pick<Storage, "getItem" | "setItem">;
 
 /** For "Start over", which promises to delete everything. */
 export function deleteOldCopy(): void {
   try {
-    OLD_KEYS.forEach((key) => window.localStorage.removeItem(key));
+    [...OLD_KEYS, SAFE_COPY].forEach((key) => window.localStorage.removeItem(key));
   } catch {
     // Storage is blocked, so there's nothing saved.
   }
@@ -348,6 +386,14 @@ export function saveState(store: Store, state: NudgeState): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+function keepCopy(store: Store, saved: string): void {
+  try {
+    store.setItem(SAFE_COPY, saved);
+  } catch {
+    // No room for a second copy. The first is untouched.
   }
 }
 
@@ -366,6 +412,7 @@ export function loadState(store: Store): Loaded {
     const format = (value as Fields | null)?.format;
     if (typeof format === "number" && format > FORMAT) return { status: "newer" };
     const state = readState(value);
+    if (state && !(typeof format === "number" && format >= 5) && store.getItem(SAFE_COPY) === null) keepCopy(store, saved);
     return state ? { status: "ok", state } : { status: "unreadable" };
   } catch {
     return { status: "unreadable" };
@@ -375,7 +422,7 @@ export function loadState(store: Store): Loaded {
 // --- Backup file ------------------------------------------------------------
 
 const BACKUP_VERSION = FORMAT;
-const OLD_VERSIONS: unknown[] = [1, 2, 3]; // readState turns what they hold into what it is now
+const OLD_VERSIONS: unknown[] = [1, 2, 3, 4]; // readState turns what they hold into what it is now
 const BACKUP_DAYS = 7;
 
 /** True when the last backup, or setup if there isn't one, was more than a week ago. */

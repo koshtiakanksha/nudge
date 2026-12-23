@@ -3,15 +3,17 @@ module.exports = {
   content: ["./app/**/*.{js,ts,jsx,tsx,mdx}", "./components/**/*.{js,ts,jsx,tsx,mdx}"],
   theme: {
     extend: {
+      // The values are in globals.css: the student pages have their own, with a dark mode.
       colors: {
-        ink: "#16231E",        // near-black green-ink, body text
-        paper: "#F6F3EC",      // warm paper background
-        moss: "#2F5D50",       // deep moss green, primary
-        moss2: "#3D7568",      // lighter moss for hover
-        clay: "#C1622D",       // burnt clay/terracotta accent (alerts, CTAs)
-        gold: "#C9A24B",       // muted gold, used sparingly for highlights
-        line: "#DDD6C5",       // hairline border on paper
-        slate: "#5B6760",      // secondary text
+        card: "rgb(var(--card) / <alpha-value>)", // boxes and fields
+        ink: "rgb(var(--ink) / <alpha-value>)",        // near-black green-ink, body text
+        paper: "rgb(var(--paper) / <alpha-value>)",      // warm paper background
+        moss: "rgb(var(--moss) / <alpha-value>)",       // deep moss green, primary
+        moss2: "rgb(var(--moss2) / <alpha-value>)",      // lighter moss for hover
+        clay: "rgb(var(--clay) / <alpha-value>)",       // burnt clay/terracotta accent (alerts, CTAs)
+        gold: "rgb(var(--gold) / <alpha-value>)",       // muted gold, used sparingly for highlights
+        line: "rgb(var(--line) / <alpha-value>)",       // hairline border on paper
+        slate: "rgb(var(--slate) / <alpha-value>)",      // secondary text
       },
       fontFamily: {
         display: ["var(--font-display)", "serif"],

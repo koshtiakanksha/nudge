@@ -1,7 +1,6 @@
 /** Looking back at past months. Nothing here changes the balance or this week. Months are "YYYY-MM". */
 import { perMonth } from "./categories";
-import { add } from "./money";
-import { roundUp } from "./plan-view";
+import { add, roundUp } from "./money";
 import { OTHER, type Category, type LogItem, type NudgeState, type PastMonth } from "./state";
 
 const REPEATS = 3;
@@ -26,7 +25,11 @@ const typedMonth = (state: NudgeState, month: string) => state.history.find((pas
 /** Adds a month, or replaces it if it's already there. */
 export function savePastMonth(state: NudgeState, month: string, totals: Record<string, number>, income?: Record<string, number>): NudgeState {
   const past: PastMonth = { month, totals, ...(income ? { income } : {}) };
-  return { ...state, history: [...state.history.filter((p) => p.month !== month), past].sort((a, b) => a.month.localeCompare(b.month)) };
+  return {
+    ...state,
+    history: [...state.history.filter((p) => p.month !== month), past].sort((a, b) => a.month.localeCompare(b.month)),
+    log: state.log.map((l) => (l.onTop && monthOf(l.date) === month ? { ...l, onTop: undefined } : l)), // the new totals include it
+  };
 }
 
 export const deletePastMonth = (state: NudgeState, month: string): NudgeState => ({
@@ -70,7 +73,7 @@ export function monthSpending(state: NudgeState, month: string): MonthSpending {
   const total = (list: LogItem[]) => add(...list.map((l) => l.amount));
   /** One-time items added with a past date aren't in the typed totals, unless they were typed there too. */
   const sum = (typedTotals: Record<string, number> | undefined, id: string, list: LogItem[]) =>
-    typedTotals ? typedTotals[id] ?? Math.abs(total(list.filter((l) => l.historyOnly))) : total(list);
+    typedTotals ? add(typedTotals[id] ?? Math.abs(total(list.filter((l) => l.historyOnly && !l.onTop))), total(list.filter((l) => l.onTop))) : total(list);
 
   const paid = items.filter((l) => !isIncome(l) && !isGoal(l));
   const byCategory = Object.fromEntries(state.categories.map((c) => [c.id, sum(typed?.totals, c.id, paid.filter((l) => l.category === c.id))]));
@@ -106,7 +109,7 @@ export function monthView(state: NudgeState, month: string): MonthView {
   const totals = monthSpending(state, month);
   const groups = new Map<string, LogItem[]>();
   for (const item of loggedIn(state, month)) {
-    const word = item.text.split(" ")[0];
+    const word = item.text.split(" ")[0].toLowerCase();
     if (item.amount > 0 && item.kind === undefined && word !== "purchase") groups.set(word, [...(groups.get(word) ?? []), item]);
   }
   const rows = (type: Category["type"]) =>

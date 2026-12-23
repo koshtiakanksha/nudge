@@ -32,7 +32,7 @@ describe("Home Screen guide", () => {
   it("says to do it first, or how to bring numbers along", () => {
     expect(renderToStaticMarkup(<HomeScreenGuide hasNumbers={false} />)).toContain("Do this before you set up.");
     const html = renderToStaticMarkup(<HomeScreenGuide hasNumbers />);
-    expect(html).toContain("Tap Export below.");
+    expect(html).toContain("Tap Export above.");
     expect(html).toContain("tap Import");
   });
 });

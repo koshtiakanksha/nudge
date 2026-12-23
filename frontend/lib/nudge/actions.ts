@@ -59,6 +59,16 @@ export function removeIncome(state: NudgeState, id: string, today: string): Nudg
 export const saveGoal = (state: NudgeState, goal: Goal, today: string) => editPlan(state, { goals: put(state.goals, goal) }, today);
 export const removeGoal = (state: NudgeState, id: string, today: string) => editPlan(state, { goals: state.goals.filter((g) => g.id !== id) }, today);
 
+export const setBudget = (state: NudgeState, budget: number | null, today: string) => replanWeek({ ...state, budget }, today);
+
+/** From this month on. What's already waiting stays, unless it's let go. */
+export function setInvestGoal(state: NudgeState, amount: number, today: string, letGo = false): NudgeState {
+  const from = today.slice(0, 7);
+  const goals = state.investGoals ?? [];
+  const fresh = letGo || goals.some((g) => g.from === from && g.fresh);
+  return replanWeek({ ...state, investGoals: [...goals.filter((g) => g.from !== from), { from, amount, ...(fresh ? { fresh: true as const } : {}) }] }, today);
+}
+
 // --- Purchases ------------------------------------------------------------------
 
 export function logPurchase(state: NudgeState, purchase: Purchase, category: string, today: string, name?: string | null): NudgeState {
@@ -113,6 +123,23 @@ export function deleteLogItem(state: NudgeState, id: string, today: string): Nud
 /** Payments a category made itself belong to it, and planned or extra money has no category. */
 export const canMove = (item: LogItem) => isEveryday(item) || item.kind === "saving";
 
+/** What's marked on an item because of its date: from before setup, or in a month whose totals were typed in. */
+export function marked(state: NudgeState, item: LogItem): LogItem {
+  const { historyOnly: _before, onTop: _typed, ...rest } = item;
+  return {
+    ...rest,
+    ...(state.startedOn && item.date < state.startedOn ? { historyOnly: true as const } : {}),
+    ...(state.history.some((past) => past.month === item.date.slice(0, 7)) ? { onTop: true as const } : {}),
+  };
+}
+
+/** Moving an item to another month, or across the day setup finished, can change how it counts. */
+function redated(state: NudgeState, item: LogItem, date: string): LogItem {
+  const start = state.startedOn;
+  const crossed = !!start && item.date < start !== date < start;
+  return crossed || item.date.slice(0, 7) !== date.slice(0, 7) ? { ...marked(state, { ...item, date }), ...(item.historyOnly && !crossed ? { historyOnly: true as const } : {}) } : item;
+}
+
 /**
  * Corrects a logged item. `amount` keeps its sign: negative for money in. A
  * new category also becomes the one its store goes to from now on.
@@ -121,7 +148,7 @@ export function editLogItem(state: NudgeState, id: string, changes: Pick<LogItem
   const item = state.log.find((l) => l.id === id);
   if (!item) return state;
   const category = canMove(item) ? changes.category : item.category;
-  const edited = withKind({ ...(category === item.category ? item : sorted(item)), text: changes.text, amount: changes.amount, date: changes.date, category }, kindIn(findCategory(state, category), item.kind));
+  const edited = withKind({ ...redated(state, category === item.category ? item : sorted(item), changes.date), text: changes.text, amount: changes.amount, date: changes.date, category }, kindIn(findCategory(state, category), item.kind));
   const name = edited.category === item.category || item.kind === "match" || item.amount < 0 ? null : nameToLearn(state, edited.text);
   const effect = (l: LogItem) => (affectsBalance(state, l) ? -l.amount : 0);
   const next: NudgeState = {
@@ -130,7 +157,7 @@ export function editLogItem(state: NudgeState, id: string, changes: Pick<LogItem
     log: state.log.map((l) => (l === item ? edited : l)),
     learned: name ? learn(state.learned, name, edited.category) : state.learned,
   };
-  if (item.historyOnly) return next;
+  if (item.historyOnly && edited.historyOnly) return next;
   // Moving a purchase in or out of this week changes what the week started with.
   const start = state.week?.start ?? today;
   const changedWeek = item.date < start !== edited.date < start;
@@ -178,7 +205,7 @@ export function saveCategory(state: NudgeState, category: Category, today: strin
   const others = state.categories.filter((c) => c.id !== OTHER);
   const next: NudgeState = {
     ...state,
-    categories: before ? state.categories.map((c) => (c === before ? saved : c)) : [...others, saved, ...state.categories.filter((c) => c.id === OTHER)],
+    categories: before ? state.categories.map((c) => (c === before ? saved : c.into === category.id ? { ...c, type: category.type } : c)) : [...others, saved, ...state.categories.filter((c) => c.id === OTHER)],
     // Switching between spending and saving takes what's already logged with it.
     log: before && before.type !== category.type ? state.log.map((l) => (l.category === category.id ? withKind(l, kindIn(category, l.kind)) : l)) : state.log,
   };
@@ -197,7 +224,7 @@ export function removeCategory(state: NudgeState, id: string, today: string): Nu
   const used = state.log.some((l) => l.category === id) || state.history.some((past) => past.totals[id]);
   const next: NudgeState = {
     ...state,
-    categories: used ? state.categories.map((c) => (c === category ? finished(c) : c)) : state.categories.filter((c) => c !== category),
+    categories: (used ? state.categories.map((c) => (c === category ? finished(c) : c)) : state.categories.filter((c) => c !== category)).map((c) => (c.into === id ? { ...c, into: OTHER, type: "spending" as const } : c)),
     learned: Object.fromEntries(Object.entries(state.learned).filter(([, to]) => to !== id)),
   };
   return affectsPlan(category) ? replanWeek(next, today) : next;

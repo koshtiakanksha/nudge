@@ -2,10 +2,12 @@
 import { addDays } from "../runway";
 import { daysBetween, earlier, shortDay, sundayOf } from "./dates";
 import { AVERAGE_SURPRISE, runwayAt, type Forecast } from "./forecast";
-import { exactMoney, money } from "./money";
+import { exactMoney, money, roundUp } from "./money";
 import { planEnd, upcoming, type UpcomingEvent } from "./schedule";
 import type { Goal, NudgeState } from "./state";
 import { laterWeeks, thisWeek } from "./week";
+
+export { roundUp };
 
 const TIGHT = 100;
 
@@ -28,12 +30,6 @@ export function planHeadline(f: Forecast, state: NudgeState, today: string): { t
 export const balanceText = (balance: number) => (balance < 0 ? `${money(Math.ceil(-balance))} short` : money(Math.floor(balance)));
 
 // --- Chart --------------------------------------------------------------------
-
-/** A round number of dollars at or above this one: 1, 2 or 5 followed by zeros. */
-export function roundUp(value: number): number {
-  const size = 10 ** Math.floor(Math.log10(Math.max(value, 10)));
-  return [1, 2, 5, 10].map((step) => step * size).find((step) => step >= value)!;
-}
 
 export interface Chart {
   /** SVG points, as percentages of the width and height from the top left. */

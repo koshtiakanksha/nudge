@@ -16,7 +16,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 export default function PrivacyPage() {
   return (
-    <main className="min-h-screen bg-paper px-6 py-12">
+    <main className="nudge min-h-screen bg-paper px-6 py-12 text-ink">
       <div className="mx-auto max-w-2xl">
         <Link href="/" className="text-sm text-moss hover:underline">
           ← Back to Nudge
@@ -35,7 +35,7 @@ export default function PrivacyPage() {
             Everything you type, such as your balance, income, categories and purchases, is saved in this browser on this device. We can&apos;t see it, and it doesn&apos;t sync to your other devices.
           </p>
           <p>
-            Anyone who can use this browser can open it. Clearing your browser&apos;s site data deletes it, so export a backup from Setup now and then. The backup file goes where you save it, and isn&apos;t encrypted.
+            Anyone who can use this browser can open it. Clearing your browser&apos;s site data deletes it, so export a backup from Settings now and then. The backup file goes where you save it, and isn&apos;t encrypted.
           </p>
         </Section>
 
@@ -50,7 +50,7 @@ export default function PrivacyPage() {
 
         <Section title="How to delete it">
           <p>
-            In the main app, open Setup and choose &ldquo;Start over&rdquo;. On the quick page, choose &ldquo;Clear&rdquo;. Backup files you exported are yours to delete.
+            In the main app, open Settings and choose &ldquo;Start over&rdquo;. On the quick page, choose &ldquo;Clear&rdquo;. Backup files you exported are yours to delete.
           </p>
         </Section>
 

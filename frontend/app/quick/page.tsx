@@ -7,5 +7,9 @@ export const metadata: Metadata = {
 };
 
 export default function QuickAnswerPage() {
-  return <StudentRunway />;
+  return (
+    <div className="nudge min-h-screen bg-paper text-ink">
+      <StudentRunway />
+    </div>
+  );
 }

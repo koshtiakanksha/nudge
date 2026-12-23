@@ -7,29 +7,33 @@ import type { NudgeState } from "@/lib/nudge/state";
 import { Button } from "./ui";
 import type { Say } from "./use-nudge";
 
-const BOX = "mb-4 rounded-lg border border-gold bg-gold/15 p-4";
+const BOX = "mb-4 rounded-lg border border-line bg-card p-5";
 
 /** Test copies look the same but start empty, which looks like lost data. */
 export function TestCopyNotice({ state, say }: { state: NudgeState; say: Say }) {
   if (!isTestCopy(window.location.origin)) return null;
   return (
-    <aside aria-label="Test copy" className={BOX}>
-      <p className="font-medium">This is a test copy</p>
-      <p className="mt-1 text-sm">Each web address keeps its own numbers, so what you enter here doesn&apos;t show up in your real Nudge.</p>
-      <div className="flex flex-wrap items-center gap-x-5">
-        <a href={HOME} className="inline-flex h-11 items-center text-sm font-medium text-moss underline underline-offset-2">
-          Open my real Nudge
-        </a>
-        {state.setupDone && (
-          <button
-            type="button"
-            className="h-11 text-sm font-medium text-moss underline underline-offset-2"
-            onClick={() => !sendHome(state) && say("Your browser blocked the new tab. Use Export in Setup instead.")}
-          >
-            Move these numbers there
-          </button>
-        )}
-      </div>
+    <aside aria-label="Test copy" className="border-b border-line text-sm">
+      <details>
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-slate [&::-webkit-details-marker]:hidden">
+          This is a test copy <span className="underline underline-offset-4">More</span>
+        </summary>
+        <p>Each web address keeps its own numbers, so what you enter here doesn&apos;t show up in your real Nudge.</p>
+        <div className="flex flex-wrap items-center gap-x-5">
+          <a href={HOME} className="inline-flex h-11 items-center text-sm font-medium text-moss underline underline-offset-2">
+            Open my real Nudge
+          </a>
+          {state.setupDone && (
+            <button
+              type="button"
+              className="h-11 text-sm font-medium text-moss underline underline-offset-2"
+              onClick={() => !sendHome(state) && say("Your browser blocked the new tab. Use Export in Settings instead.")}
+            >
+              Move these numbers there
+            </button>
+          )}
+        </div>
+      </details>
     </aside>
   );
 }
