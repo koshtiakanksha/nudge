@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { bought, stateWith, WED } from "@/lib/nudge/fixtures";
 import type { NudgeState } from "@/lib/nudge/state";
 import { makeBill } from "@/lib/nudge/schedule";
+import { SortBadge } from "./app";
 import { CategoryForm } from "./categories";
 import { HistoryTab, Month, PastMonthForm, Year } from "./history-tab";
 import { PlanTab } from "./plan-tab";
@@ -101,6 +102,15 @@ describe("This week", () => {
   it("shows a bill that paid itself, so its real amount can be put in", () => {
     const log = [bought(WED, "Rent", 500, "rent", "bill")];
     expect(weekTab({ log })).toMatch(/Recent .*Rent.*Paid automatically/);
+  });
+  it("lists bare amounts to sort, with a button per category", () => {
+    const unsorted = { ...bought(WED, "purchase", 37, "other"), unsorted: true as const };
+    expect(weekTab({ log: [unsorted] })).toContain("To sort (1) Already counted as spent. Until sorted, they're under Other. $37 Today Groceries Eating out Fun Shopping Other");
+    expect(weekTab({ log: [bought(WED, "coffee", 5)] })).not.toContain("To sort");
+  });
+  it("has a badge only when there's something to sort", () => {
+    const badge = (count: number) => textOf(renderToStaticMarkup(<SortBadge count={count} />));
+    expect([badge(0), badge(2).trim(), badge(12).trim()]).toEqual(["", "2 2 to sort.", "9+ 12 to sort."]);
   });
   it("reminds you to back up only when it's due", () => {
     expect(weekTab({ lastBackup: "2026-12-30" })).not.toContain("Time for a backup");

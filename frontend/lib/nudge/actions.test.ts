@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPlan, answerPlanned, bankMoney, deleteLogItem, editLogItem, logIncome, logPurchase, matchBank, removeCategory, saveCategory, setBankMoney, setCardOwed } from "./actions";
+import { addPlan, answerPlanned, bankMoney, deleteLogItem, editLogItem, logIncome, logPurchase, logUnsorted, matchBank, removeCategory, saveCategory, setBankMoney, setCardOwed, sortItem, toSort } from "./actions";
 import { bought, stateWith, WED } from "./fixtures";
 import { categoryFor } from "./quick-add";
 import { categoryUse } from "./insights";
@@ -188,6 +188,41 @@ describe("categories", () => {
   it("always include Other", () => {
     expect(removeCategory(start, "other", WED)).toBe(start);
   });
+});
+
+describe("To sort", () => {
+  const start = replanWeek(stateWith(), WED);
+  const state = logUnsorted(logUnsorted(start, { text: "purchase", amount: 37, date: WED }, WED), { text: "purchase", amount: 5, date: "2027-01-05" }, WED);
+  const [five, thirtySeven] = toSort(state);
+  it("counts an amount as spent right away, under Other", () => {
+    expect([five.amount, thirtySeven.amount]).toEqual([5, 37]);
+    expect(state.balance).toBe(2958);
+    expect(budgetWeek(state, WED).spent).toBe(42);
+    expect(thirtySeven).toMatchObject({ category: "other", unsorted: true });
+  });
+  it("moves one to its category without changing the balance or teaching anything", () => {
+    const after = sortItem(state, thirtySeven.id, "groc", WED);
+    expect(toSort(after)).toEqual([five]);
+    expect(after.log[0]).toEqual({ id: thirtySeven.id, date: WED, text: "purchase", amount: 37, category: "groc" });
+    expect(after).toMatchObject({ balance: 2958, learned: state.learned });
+    expect(budgetWeek(after, WED)).toEqual(budgetWeek(state, WED));
+  });
+  it("can go to Other or saving, or be sorted by editing it", () => {
+    expect(toSort(sortItem(state, five.id, "other", WED))).toHaveLength(1);
+    const saving = saveCategory(state, { id: "inv", name: "Investing", amount: 50, per: "month", type: "saving" }, WED);
+    expect(sortItem(saving, five.id, "inv", WED).log[1]).toMatchObject({ category: "inv", kind: "saving" });
+    expect(toSort(editLogItem(state, five.id, { ...five, category: "fun" }, WED))).toHaveLength(1);
+    expect(toSort(editLogItem(state, five.id, { ...five, amount: 6 }, WED))).toHaveLength(2);
+  });
+  it("ignores something already sorted", () => {
+    const after = sortItem(state, five.id, "fun", WED);
+    expect(sortItem(after, five.id, "eat", WED)).toBe(after);
+  });
+});
+
+it("a correction to a misspelled store counts for the store", () => {
+  const state = stateWith({ log: [bought(WED, "walmrt", 30, "groc")] });
+  expect(categoryFor(editLogItem(state, state.log[0].id, { ...state.log[0], category: "shop" }, WED), "walmart")).toBe("shop");
 });
 
 describe("a bill that varies", () => {

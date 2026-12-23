@@ -1,7 +1,7 @@
 /** Every change the user can make. Each returns a new state and leaves the old one alone. */
 import { affectsPlan, kindIn, withKind } from "./categories";
 import { add } from "./money";
-import { wordToCorrect, type Purchase } from "./quick-add";
+import { learn, nameToLearn, type Purchase } from "./quick-add";
 import { isEveryday, newId, OTHER, type Category, type Goal, type LogItem, type NudgeState, type PlannedItem, type RepeatingItem } from "./state";
 import { replanWeek } from "./week";
 
@@ -44,16 +44,34 @@ export function removeFromPlan(state: NudgeState, list: "incomes" | "goals" | "p
 
 // --- Purchases ------------------------------------------------------------------
 
-export function logPurchase(state: NudgeState, purchase: Purchase, category: string, today: string, learn?: string | null): NudgeState {
+export function logPurchase(state: NudgeState, purchase: Purchase, category: string, today: string, name?: string | null): NudgeState {
   const logged: LogItem = { id: newId(), date: purchase.date, text: purchase.text, amount: purchase.amount, category };
   const item = withKind(logged, kindIn(findCategory(state, category), undefined));
   const next: NudgeState = {
     ...state,
     log: [...state.log, item],
     balance: affectsBalance(state, item) ? add(state.balance, -item.amount) : state.balance,
-    learned: learn ? { ...state.learned, [learn]: category } : state.learned,
+    learned: name ? learn(state.learned, name, category) : state.learned,
   };
   return isEveryday(item) ? next : replanWeek(next, today); // saving isn't part of the week's spending
+}
+
+/** For a purchase typed as just an amount. It's spent right away, and its category can wait. */
+export function logUnsorted(state: NudgeState, purchase: Purchase, today: string): NudgeState {
+  const next = logPurchase(state, purchase, OTHER, today);
+  return { ...next, log: next.log.map((l, i) => (i === next.log.length - 1 ? { ...l, unsorted: true } : l)) };
+}
+
+/** Newest first. */
+export const toSort = (state: NudgeState) => state.log.filter((l) => l.unsorted).reverse();
+
+const sorted = ({ unsorted: _, ...item }: LogItem): LogItem => item;
+
+export function sortItem(state: NudgeState, id: string, category: string, today: string): NudgeState {
+  const item = state.log.find((l) => l.id === id);
+  if (!item?.unsorted) return state;
+  const next = editLogItem(state, id, { ...item, category }, today);
+  return { ...next, log: next.log.map((l) => (l.id === id ? sorted(l) : l)) };
 }
 
 /** Extra money that isn't for a category. It raises what's safe to spend, spread over the rest of the plan. */
@@ -80,20 +98,20 @@ export const canMove = (item: LogItem) => isEveryday(item) || item.kind === "sav
 
 /**
  * Corrects a logged item. `amount` keeps its sign: negative for money in. A
- * new category also becomes the one its word goes to from now on.
+ * new category also becomes the one its store goes to from now on.
  */
 export function editLogItem(state: NudgeState, id: string, changes: Pick<LogItem, "amount" | "date" | "category">, today: string): NudgeState {
   const item = state.log.find((l) => l.id === id);
   if (!item) return state;
   const category = canMove(item) ? changes.category : item.category;
-  const edited = withKind({ ...item, amount: changes.amount, date: changes.date, category }, kindIn(findCategory(state, category), item.kind));
-  const word = edited.category === item.category || item.kind === "match" || item.amount < 0 ? null : wordToCorrect(state, item.text);
+  const edited = withKind({ ...(category === item.category ? item : sorted(item)), amount: changes.amount, date: changes.date, category }, kindIn(findCategory(state, category), item.kind));
+  const name = edited.category === item.category || item.kind === "match" || item.amount < 0 ? null : nameToLearn(state, item.text);
   const effect = (l: LogItem) => (affectsBalance(state, l) ? -l.amount : 0);
   const next: NudgeState = {
     ...state,
     balance: add(state.balance, -effect(item), effect(edited)),
     log: state.log.map((l) => (l === item ? edited : l)),
-    learned: word ? { ...state.learned, [word]: edited.category } : state.learned,
+    learned: name ? learn(state.learned, name, edited.category) : state.learned,
   };
   // Moving a purchase in or out of this week changes what the week started with.
   const start = state.week?.start ?? today;

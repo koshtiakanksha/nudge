@@ -12,7 +12,9 @@ and how far you could safely go. No account, no bank login, no uploads.
 
 - **This week:** what's left of your budget, the most you could safely
   spend, quick add ("coffee 4.50", or "+25 venmo" for money back), and a
-  check against your real bank balance.
+  check against your real bank balance. Quick add knows about 200 US stores,
+  forgives typos, and remembers your corrections. Type just "37" to sort it
+  later.
 - **Plan:** where your money is heading, how sure that is, your tightest
   day, goals, and "Coming up" for one-off costs and income.
 - **History:** each month's spent and saved by category, your repeat purchases,

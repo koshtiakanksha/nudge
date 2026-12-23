@@ -3,6 +3,7 @@ import { addDays } from "../runway";
 import { loggable } from "./categories";
 import { isDate, weekday } from "./dates";
 import type { NudgeState } from "./state";
+import { BUILT_IN, categoryOfKind, squash } from "./stores";
 
 const DAYS = [
   ["mon", "monday"], ["tue", "tues", "tuesday"], ["wed", "weds", "wednesday"], ["thu", "thur", "thurs", "thursday"],
@@ -104,31 +105,120 @@ export function parsePurchase(input: string, today: string): Purchase | { error:
   const taken = takeAmount(words);
   if (!taken) return { error: 'Add an amount, like "walmart 37"' };
   const text = taken.rest.filter((word) => !FILLER.has(word)).join(" ");
-  return { text: text || (moneyIn ? "money in" : "purchase"), amount: moneyIn ? -taken.amount : taken.amount, date };
+  return { text: text || (moneyIn ? "money in" : UNNAMED), amount: moneyIn ? -taken.amount : taken.amount, date };
 }
 
-const cleanWord = (word: string) => word.toLowerCase().replace(/[^a-z0-9-]/g, "");
+// --- Which category -------------------------------------------------------------
 
-/** The first word with a remembered category. */
-function knownWord(state: NudgeState, text: string): { word: string; category: string } | null {
-  for (const word of text.split(" ").map(cleanWord)) {
-    // An own-property check, because every object has a "constructor".
-    const id = Object.prototype.hasOwnProperty.call(state.learned, word) ? state.learned[word] : null;
-    if (id && loggable(state).some((c) => c.id === id)) return { word, category: id };
+/** The text of a purchase typed as just an amount. */
+export const UNNAMED = "purchase";
+
+export interface Known {
+  /** The store or word that was recognized. Corrections are remembered under it. */
+  name: string;
+  /** Null if the user has no category like it. */
+  category: string | null;
+  /** The spelling was a guess. */
+  typo: boolean;
+}
+
+/** Names can be up to three words long. Longer ones come first, so "uber eats" isn't Uber. */
+function phrases(text: string): { key: string; size: number }[] {
+  const words = text.split(" ").filter((word) => squash(word));
+  return [3, 2, 1].flatMap((size) => words.slice(size - 1).map((_, i) => ({ key: squash(words.slice(i, i + size).join("")), size })));
+}
+
+/** How many typing slips apart two words are: a wrong, missing, extra or swapped letter. */
+export function slips(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
   }
-  return null;
+  return d[a.length][b.length];
+}
+
+/** Short names allow no slips, because too many real words are one letter apart ("boots" and "books"). */
+const slipsAllowed = (name: string) => (name.length >= 9 ? 2 : name.length >= 6 ? 1 : 0);
+
+/** The store or word a purchase is about: the user's own first, then the built-in list, then close spellings of either. */
+export function recognize(state: NudgeState, text: string): Known | null {
+  const usable = new Set(loggable(state).map((c) => c.id));
+  const own = new Map(Object.entries(state.learned).filter(([, id]) => usable.has(id)).map(([name, category]) => [squash(name), { name, category }]));
+  const builtIn = (key: string): { name: string; category: string | null } | undefined => {
+    const store = BUILT_IN.get(key);
+    // A correction to one spelling of a store counts for the others.
+    return store && { name: store.name, category: own.get(squash(store.name))?.category ?? categoryOfKind(state, store.kind) };
+  };
+
+  const typed = phrases(text);
+  const mine = typed.find(({ key }) => own.has(key));
+  const listed = typed.find(({ key }) => BUILT_IN.has(key));
+  // What was learned for Uber doesn't apply to Uber Eats, which is a store of its own.
+  const store = mine && BUILT_IN.get(mine.key);
+  const otherStore = store && listed && listed.size > mine.size && BUILT_IN.get(listed.key)!.name !== store.name;
+  if (mine && !otherStore) return { ...own.get(mine.key)!, typo: false };
+  if (listed) return { ...builtIn(listed.key)!, typo: false };
+
+  let best: { known: { name: string; category: string | null }; off: number } | null = null;
+  let unsure = false;
+  const consider = (name: string, find: () => { name: string; category: string | null }) => {
+    const allowed = slipsAllowed(name);
+    if (allowed === 0) return;
+    for (const { key } of typed) {
+      if (key[0] !== name[0] || Math.abs(key.length - name.length) > allowed) continue;
+      const off = slips(key, name);
+      if (off > allowed || (best && off > best.off)) continue;
+      const known = find();
+      if (!best || off < best.off) {
+        best = { known, off };
+        unsure = false;
+      } else if (known.category !== best.known.category) {
+        unsure = true;
+      }
+    }
+  };
+  own.forEach((known, key) => consider(key, () => known));
+  BUILT_IN.forEach((_, key) => own.has(key) || consider(key, () => builtIn(key)!));
+  const guess = best as { known: { name: string; category: string | null } } | null; // set inside the function above
+  return guess && !unsure ? { ...guess.known, typo: true } : null;
 }
 
 /** The category this belongs in, or null if it has to be asked. */
-export const categoryFor = (state: NudgeState, text: string) => knownWord(state, text)?.category ?? null;
+export const categoryFor = (state: NudgeState, text: string) => recognize(state, text)?.category ?? null;
 
-/** The word to change when a category is corrected: the one that chose it, or else the first. */
-export const wordToCorrect = (state: NudgeState, text: string) => knownWord(state, text)?.word ?? wordToLearn(text);
+/** The name to remember a category for: the store if it's known, or else the first word. Null when there's nothing worth remembering. */
+export function nameToLearn(state: NudgeState, text: string): string | null {
+  if (text === UNNAMED) return null;
+  const first = text.split(" ").find((word) => /[a-z]/i.test(word)) ?? "";
+  return recognize(state, text)?.name ?? (first.toLowerCase().replace(/[^a-z0-9-]/g, "") || null);
+}
 
-/** The word to remember an answer for, or null when there's nothing worth remembering. */
-export function wordToLearn(text: string): string | null {
-  const word = cleanWord(text.split(" ")[0]);
-  return word && text !== "purchase" ? word : null;
+/** Remembers a category for a name, replacing other spellings of it. */
+export function learn(learned: NudgeState["learned"], name: string, category: string): NudgeState["learned"] {
+  const others = Object.entries(learned).filter(([word]) => squash(word) !== squash(name));
+  return { ...Object.fromEntries(others), [name]: category };
+}
+
+/** The categories this store has gone to before, most often first. More than one means it's worth asking. */
+export function usedBefore(state: NudgeState, text: string): string[] {
+  const name = nameToLearn(state, text);
+  if (!name) return [];
+  const usable = new Set(loggable(state).map((c) => c.id));
+  const names = new Map<string, string | null>(); // the same few texts come up again and again
+  const nameOf = (other: string) => {
+    if (!names.has(other)) names.set(other, nameToLearn(state, other));
+    return names.get(other);
+  };
+  const times = new Map<string, number>();
+  for (const item of state.log) {
+    if (item.amount <= 0 || (item.kind !== undefined && item.kind !== "saving") || !usable.has(item.category) || nameOf(item.text) !== name) continue;
+    times.set(item.category, (times.get(item.category) ?? 0) + 1);
+  }
+  return Array.from(times).sort((a, b) => b[1] - a[1]).map(([id]) => id);
 }
 
 // --- Coming up ------------------------------------------------------------------

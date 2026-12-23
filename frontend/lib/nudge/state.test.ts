@@ -8,7 +8,7 @@ const store = (initial?: string) => {
   return { getItem: (key: string) => (key === STORAGE_KEY ? saved : null), setItem: (_: string, value: string) => void (saved = value) };
 };
 const full = ensureWeek(stateWith({
-  log: [bought(WED, "coffee", 5), bought(WED, "not logged", 9, "other", "match"), bought(WED, "venmo", -25, "other", "income")],
+  log: [bought(WED, "coffee", 5), bought(WED, "not logged", 9, "other", "match"), bought(WED, "venmo", -25, "other", "income"), { ...bought(WED, "purchase", 37, "other"), unsorted: true }],
   goals: [{ id: "g", name: "Trip", amount: 400, date: "2027-03-10" }],
   plans: [{ id: "p", name: "Refund", amount: 30, direction: "in", date: "2027-02-10" }],
   paydays: ["2027-01-01"], lastMatch: WED, cardOwed: 120.5, lastBackup: "2027-01-02", history: [{ month: "2026-11", totals: { groc: 210.5 } }],

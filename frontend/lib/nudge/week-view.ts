@@ -87,6 +87,9 @@ export function matchText(unlogged: number): string {
   return "Spot on. Nothing missing.";
 }
 
+/** "$37 → Groceries", and what a misspelled name was taken for. */
+export const readAs = (known: { name: string; typo: boolean } | null) => (known?.typo ? ` (read as ${known.name})` : "");
+
 /** Newest first. Items from the same day go by when they were added. */
 export function recentItems(state: NudgeState, count: number): LogItem[] {
   return state.log

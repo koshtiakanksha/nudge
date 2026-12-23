@@ -2,17 +2,17 @@
 
 import { useId, useRef, useState } from "react";
 import { cn } from "@/lib/format";
-import { answerPlanned, canMove, deleteLogItem, editLogItem, logIncome, logPurchase, matchBank } from "@/lib/nudge/actions";
+import { answerPlanned, canMove, deleteLogItem, editLogItem, logIncome, logPurchase, logUnsorted, matchBank, sortItem, toSort } from "@/lib/nudge/actions";
 import { loggable } from "@/lib/nudge/categories";
 import { earlier, isDate, shortDay } from "@/lib/nudge/dates";
 import { actualPerWeek, budgetPerWeek } from "@/lib/nudge/forecast";
 import { categoryUse } from "@/lib/nudge/insights";
 import { add, exactMoney, money } from "@/lib/nudge/money";
-import { categoryFor, OLDEST_DAYS, parsePurchase, wordToLearn, type Purchase } from "@/lib/nudge/quick-add";
+import { categoryFor, nameToLearn, OLDEST_DAYS, parsePurchase, recognize, UNNAMED, usedBefore, type Purchase } from "@/lib/nudge/quick-add";
 import { awaitingAnswer } from "@/lib/nudge/schedule";
-import { backupDue, type LogItem, type NudgeState } from "@/lib/nudge/state";
+import { backupDue, type Category, type LogItem, type NudgeState } from "@/lib/nudge/state";
 import { thisWeek } from "@/lib/nudge/week";
-import { goEasyText, hero, loggedText, matchText, reasonFor, recentItems } from "@/lib/nudge/week-view";
+import { goEasyText, hero, loggedText, matchText, readAs, reasonFor, recentItems } from "@/lib/nudge/week-view";
 import { addDays } from "@/lib/runway";
 import { parseMoney } from "@/lib/student-plan";
 import { ExportButton } from "./setup-tab";
@@ -35,6 +35,7 @@ export function WeekTab(props: Props) {
       <LeftToSpend {...props} />
       <PlannedQuestions {...props} />
       <QuickAdd {...props} />
+      <ToSort {...props} />
       <BackupReminder {...props} />
       <Heading>Categories</Heading>
       <Categories {...props} />
@@ -150,13 +151,16 @@ function QuickAdd({ state, today, update, say }: Props) {
   const [asking, setAsking] = useState<Purchase | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const moneyIn = !!asking && asking.amount < 0;
-  // "venmo" can be for anything, so money in is asked every time.
-  const word = asking && !moneyIn ? wordToLearn(asking.text) : null;
-  const usual = asking && categoryFor(state, asking.text);
+  const before = asking ? usedBefore(state, asking.text) : [];
+  const several = !moneyIn && before.length > 1;
+  // "venmo" can be for anything, so money in is asked every time. So is a store that goes to several categories.
+  const name = asking && !moneyIn ? nameToLearn(state, asking.text) : null;
+  const usual = asking && (before[0] ?? categoryFor(state, asking.text));
 
   const log = (purchase: Purchase, category: string, learn: string | null) => {
+    const known = purchase.amount > 0 ? recognize(state, purchase.text) : null;
     update((s, day) => logPurchase(s, purchase, category, day, learn));
-    say(loggedText(purchase, state.categories.find((e) => e.id === category)?.name ?? "Other", today));
+    say(loggedText(purchase, state.categories.find((e) => e.id === category)?.name ?? "Other", today) + readAs(known));
     done();
   };
   const extra = (income: Purchase) => {
@@ -177,7 +181,12 @@ function QuickAdd({ state, today, update, say }: Props) {
       return setError(purchase.error);
     }
     setError(null);
-    const category = purchase.amount < 0 ? null : categoryFor(state, purchase.text);
+    if (purchase.amount > 0 && purchase.text === UNNAMED) {
+      update((s, day) => logUnsorted(s, purchase, day));
+      say(`${exactMoney(purchase.amount)} saved. Sort it when you like.`);
+      return done();
+    }
+    const category = purchase.amount < 0 || usedBefore(state, purchase.text).length > 1 ? null : categoryFor(state, purchase.text);
     if (category) log(purchase, category, null);
     else setAsking(purchase);
   };
@@ -206,7 +215,7 @@ function QuickAdd({ state, today, update, say }: Props) {
           Add
         </Button>
       </form>
-      {!error && !asking && <p className="mt-2 text-sm text-slate">Money back? Try &quot;+25 venmo&quot; or &quot;refund 40&quot;.</p>}
+      {!error && !asking && <p className="mt-2 text-sm text-slate">In a hurry? Type just &quot;37&quot; and sort it later. Money back? Try &quot;+25 venmo&quot;.</p>}
       {error && (
         <p id="quick-add-error" role="alert" className="mt-2 text-sm text-clay">
           {error}
@@ -219,15 +228,19 @@ function QuickAdd({ state, today, update, say }: Props) {
               <>
                 Which category does <b>+{exactMoney(-asking.amount)}</b> go back in?
               </>
+            ) : several ? (
+              <>
+                Which category is <b>{name}</b> this time?
+              </>
             ) : (
               <>
-                Which category is <b>{word ?? exactMoney(asking.amount)}</b>?{word && " I'll remember."}
+                Which category is <b>{name ?? exactMoney(asking.amount)}</b>?{name && " I'll remember."}
               </>
             )}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {loggable(state).map((category) => (
-              <Button key={category.id} primary={category.id === usual} className="max-w-full truncate rounded-full" onClick={() => log(asking, category.id, word)}>
+            {inOrder(loggable(state), usual ? [usual, ...before] : before).map((category) => (
+              <Button key={category.id} primary={category.id === usual} className="max-w-full truncate rounded-full" onClick={() => log(asking, category.id, several ? null : name)}>
                 {category.name}
               </Button>
             ))}
@@ -240,6 +253,52 @@ function QuickAdd({ state, today, update, say }: Props) {
         </div>
       )}
     </Card>
+  );
+}
+
+/** The given ones first, then the rest as they were. */
+function inOrder(categories: Category[], first: string[]): Category[] {
+  const place = (c: Category) => (first.includes(c.id) ? first.indexOf(c.id) : first.length);
+  return [...categories].sort((a, b) => place(a) - place(b));
+}
+
+/** Purchases typed as just an amount. One tap puts each in its category. */
+export function ToSort({ state, today, update, say }: Props) {
+  const items = toSort(state);
+  if (items.length === 0) return null;
+  return (
+    <>
+      <Heading>To sort ({items.length})</Heading>
+      <p className="mb-2 text-sm text-slate">Already counted as spent. Until sorted, they&apos;re under Other.</p>
+      <Card className="py-1">
+        <ul className="divide-y divide-line">
+          {items.map((item) => {
+            const label = `${exactMoney(item.amount)} on ${shortDay(item.date)}`;
+            return (
+              <li key={item.id} className="py-3">
+                <p>
+                  <b>{exactMoney(item.amount)}</b> <span className="text-sm text-slate">{item.date === today ? "Today" : shortDay(item.date)}</span>
+                </p>
+                <div role="group" aria-label={`Category for ${label}`} className="mt-2 flex flex-wrap gap-2">
+                  {loggable(state).map((category) => (
+                    <Button
+                      key={category.id}
+                      className="max-w-full truncate rounded-full"
+                      onClick={() => {
+                        update((s, day) => sortItem(s, item.id, category.id, day));
+                        say(loggedText(item, category.name, today));
+                      }}
+                    >
+                      {category.name}
+                    </Button>
+                  ))}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
+    </>
   );
 }
 
@@ -333,6 +392,7 @@ function Recent({ state, today, update, say }: Props) {
   if (items.length === 0) return <Card className="text-sm text-slate">Nothing yet. Try &quot;coffee 5&quot; above.</Card>;
   const categoryOf = (item: LogItem) => state.categories.find((c) => c.id === item.category);
   const label = (item: LogItem) => {
+    if (item.unsorted) return "To sort";
     if (item.kind === "planned") return "Planned";
     if (item.kind === "income") return "Extra money";
     const category = categoryOf(item);
@@ -397,7 +457,7 @@ export function EditItem({ item, state, today, update, say, close }: Props & { i
     event.preventDefault();
     if (!value || wrongDate) return setTried(true);
     update((s, day) => editLogItem(s, item.id, { amount: item.amount < 0 ? -value : value, date, category }, day));
-    const learns = category !== item.category && item.kind !== "match" && item.amount > 0;
+    const learns = category !== item.category && item.kind !== "match" && item.amount > 0 && nameToLearn(state, item.text);
     say(learns ? "Saved. I'll remember that category." : "Saved.");
     close();
   };

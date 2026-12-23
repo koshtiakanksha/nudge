@@ -44,6 +44,8 @@ export interface LogItem {
    * "income": extra money that isn't for a category.
    */
   kind?: "match" | "bill" | "saving" | "planned" | "income";
+  /** Only an amount was typed. It counts under Other until it's sorted. */
+  unsorted?: true;
 }
 
 /** Everyday spending, including money put back in a category. */
@@ -112,7 +114,7 @@ export interface NudgeState {
   plans: PlannedItem[];
   categories: Category[];
   log: LogItem[];
-  /** Which category each word belongs to. */
+  /** Which category the user picked for each store or word. These win over the built-in list. */
   learned: Record<string, string>;
   /** Dates income arrived. */
   paydays: string[];
@@ -126,12 +128,6 @@ export interface NudgeState {
 
 /** Catches purchases without a better home, so it can't be removed. */
 export const OTHER = "other";
-
-const STARTER_WORDS: Record<string, string> = {
-  walmart: "groc", hyvee: "groc", "hy-vee": "groc", aldi: "groc", costco: "groc", grocery: "groc", groceries: "groc", trader: "groc",
-  coffee: "eat", starbucks: "eat", chipotle: "eat", pizza: "eat", lunch: "eat", dinner: "eat", boba: "eat", mcdonalds: "eat", doordash: "eat",
-  movie: "fun", concert: "fun", amazon: "shop", target: "shop",
-};
 
 export function blankState(today: string): NudgeState {
   return {
@@ -152,7 +148,7 @@ export function blankState(today: string): NudgeState {
       { id: OTHER, name: "Other", amount: 20, per: "week", type: "spending" },
     ],
     log: [],
-    learned: { ...STARTER_WORDS },
+    learned: {},
     paydays: [],
     dismissed: [],
     week: null,
@@ -278,6 +274,7 @@ export function readState(value: unknown): NudgeState | null {
       log: list(saved.log, (l) => ({
         id: text(l.id), date: date(l.date), text: text(l.text), amount: signed(l.amount), category: known(text(l.category ?? l.envelope)), // "envelope" before categories
         ...(l.kind === undefined ? {} : { kind: oneOf(l.kind, ["match", "bill", "saving", "planned", "income"] as const) }),
+        ...(l.unsorted === true ? { unsorted: true as const } : {}),
       })),
       learned: Object.fromEntries(Object.entries(fields(saved.learned)).map(([word, id]) => [word, known(text(id))])),
       paydays: texts(saved.paydays).map(date),
