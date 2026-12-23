@@ -3,11 +3,11 @@ import { addDays } from "../runway";
 import { daysBetween, earlier, later, mondayOf, sundayOf } from "./dates";
 import { add, toCents, toDollars } from "./money";
 import { netByDay, planEnd, upcoming, type UpcomingEvent } from "./schedule";
-import type { NudgeState, WeekRecord } from "./state";
+import { isEveryday, type NudgeState, type WeekRecord } from "./state";
 
-/** Everyday spending between two days, both included. Planned items are already in the plan. */
+/** Everyday spending between two days, both included. Planned items and extra income aren't part of it. */
 export function spentBetween(state: NudgeState, from: string, to: string): number {
-  return add(...state.log.filter((l) => l.kind !== "planned" && l.date >= from && l.date <= to).map((l) => l.amount));
+  return add(...state.log.filter((l) => isEveryday(l) && l.date >= from && l.date <= to).map((l) => l.amount));
 }
 
 export interface PlannedWeek {

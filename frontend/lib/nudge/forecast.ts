@@ -3,7 +3,7 @@ import { addDays, computeRunway, type RunwayResult } from "../runway";
 import { daysBetween } from "./dates";
 import { add, toCents, toDollars } from "./money";
 import { netByDay, planEnd, upcoming } from "./schedule";
-import type { NudgeState } from "./state";
+import { isEveryday, type NudgeState } from "./state";
 import { spentBetween } from "./week";
 
 const RUNS = 300;
@@ -18,7 +18,7 @@ export const envelopesPerWeek = (state: NudgeState) =>
 
 /** Days from the first logged purchase to today. */
 export function loggedDays(state: NudgeState, today: string): number {
-  const dates = state.log.filter((l) => l.kind !== "planned").map((l) => l.date);
+  const dates = state.log.filter(isEveryday).map((l) => l.date);
   if (dates.length === 0) return 0;
   return Math.max(0, daysBetween(dates.reduce((a, b) => (a < b ? a : b)), today) + 1);
 }
@@ -26,7 +26,7 @@ export function loggedDays(state: NudgeState, today: string): number {
 /** Average week over the last 28 days, or null with less than two weeks of history. */
 export function actualPerWeek(state: NudgeState, today: string): number | null {
   const days = Math.min(28, loggedDays(state, today));
-  return days < 14 ? null : (spentBetween(state, addDays(today, 1 - days), today) / days) * 7;
+  return days < 14 ? null : (Math.max(0, spentBetween(state, addDays(today, 1 - days), today)) / days) * 7;
 }
 
 /** Envelopes until there's enough history, then halfway between the two. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { stateWith, WED } from "./fixtures";
-import { envelopeFor, guessWhatIf, parsePurchase, wordToCorrect, wordToLearn } from "./quick-add";
+import { envelopeFor, guessComingUp, parsePurchase, wordToCorrect, wordToLearn } from "./quick-add";
 
 describe("parsePurchase", () => {
   it.each([
@@ -24,7 +24,19 @@ describe("parsePurchase", () => {
   ])("reads %s", (input, text, amount, date) => {
     expect(parsePurchase(input, WED)).toEqual({ text, amount, date });
   });
-  it.each(["", "coffee", "coffee 0", "7-eleven"])("asks for an amount in %j", (input) => {
+  it.each([
+    ["+25 venmo from priya", "venmo from priya", 25, WED],
+    ["refund 40", "refund", 40, WED],
+    ["+$12.50 walmart yesterday", "walmart", 12.5, "2027-01-05"],
+    ["+ 25 venmo", "venmo", 25, WED],
+    ["venmo +25 for 2 pizzas", "venmo 2 pizzas", 25, WED],
+    ["amazon refund $18 dec 20", "amazon refund", 18, "2026-12-20"],
+    ["priya paid me back 15", "priya paid me back", 15, WED],
+    ["+25", "money in", 25, WED],
+  ])("reads %s as money in", (input, text, amount, date) => {
+    expect(parsePurchase(input, WED)).toEqual({ text, amount: -amount, date });
+  });
+  it.each(["", "coffee", "coffee 0", "+0", "refund", "7-eleven"])("asks for an amount in %j", (input) => {
     expect(parsePurchase(input, WED)).toEqual({ error: 'Add an amount, like "walmart 37"' });
   });
   it("won't log a future date as last year", () => {
@@ -51,7 +63,7 @@ describe("learned words", () => {
   });
 });
 
-describe("guessWhatIf", () => {
+describe("guessComingUp", () => {
   it.each([
     ["concert 90 in March", "Concert", 90, "2027-03-15", "out"],
     ["concert 90 on march 20", "Concert", 90, "2027-03-20", "out"],
@@ -60,10 +72,10 @@ describe("guessWhatIf", () => {
     ["market 40", "Market", 40, null, "out"],
     ["trip in march", "Trip", null, "2027-03-15", "out"],
   ])("reads %s", (input, name, amount, date, direction) => {
-    expect(guessWhatIf(input, WED)).toEqual({ name, amount, date, direction });
+    expect(guessComingUp(input, WED)).toEqual({ name, amount, date, direction });
   });
   it("keeps this month in this year, even late in the month", () => {
-    expect(guessWhatIf("gifts 50 in december", "2026-12-22").date).toBe("2026-12-31");
-    expect(guessWhatIf("gifts 50 in november", "2026-12-22").date).toBe("2027-11-15");
+    expect(guessComingUp("gifts 50 in december", "2026-12-22").date).toBe("2026-12-31");
+    expect(guessComingUp("gifts 50 in november", "2026-12-22").date).toBe("2027-11-15");
   });
 });

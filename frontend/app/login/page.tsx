@@ -77,6 +77,7 @@ export default function LoginPage() {
             <span className="text-sm text-ink">Email</span>
             <input
               type="email"
+              autoComplete="email"
               required
               value={email}
               onChange={(event) => setEmail(event.target.value)}
@@ -88,6 +89,7 @@ export default function LoginPage() {
             <span className="text-sm text-ink">Password</span>
             <input
               type="password"
+              autoComplete={signingUp ? "new-password" : "current-password"}
               required
               minLength={8}
               value={password}

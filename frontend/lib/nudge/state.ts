@@ -1,6 +1,6 @@
 /** What Nudge remembers. It is kept only in this browser. */
 import { defaultEndDate } from "../student-plan";
-import { isDate } from "./dates";
+import { daysBetween, isDate } from "./dates";
 
 export type Frequency = "weekly" | "biweekly" | "monthly";
 
@@ -34,12 +34,15 @@ export interface LogItem {
   id: string;
   date: string;
   text: string;
-  /** Money spent. Negative only for planned money that came in. */
+  /** Money spent. Negative for money that came in. */
   amount: number;
   envelope: string;
-  /** "match": found by a bank match. "planned": a goal or What if, so not everyday spending. */
-  kind?: "match" | "planned";
+  /** "match": found by a bank match. "planned": a goal or Coming up item. "income": extra money that isn't for an envelope. */
+  kind?: "match" | "planned" | "income";
 }
+
+/** Everyday spending, including money put back in an envelope. */
+export const isEveryday = (item: LogItem) => item.kind !== "planned" && item.kind !== "income";
 
 export interface Envelope {
   id: string;
@@ -73,7 +76,10 @@ export interface NudgeState {
   setupDone: boolean;
   /** The day setup finished. The starting balance already includes anything bought before it. */
   startedOn: string | null;
+  /** What's yours to spend: money in the bank, minus the credit card balance owed. */
   balance: number;
+  /** Null when no card is tracked. */
+  cardOwed: number | null;
   end: string;
   cushion: number;
   incomes: RepeatingItem[];
@@ -90,6 +96,7 @@ export interface NudgeState {
   dismissed: string[];
   week: WeekRecord | null;
   lastMatch: string | null;
+  lastBackup: string | null;
 }
 
 /** Catches purchases without a better home, so it can't be removed. */
@@ -106,6 +113,7 @@ export function blankState(today: string): NudgeState {
     setupDone: false,
     startedOn: null,
     balance: 0,
+    cardOwed: null,
     end: defaultEndDate(today),
     cushion: 100,
     incomes: [],
@@ -125,6 +133,7 @@ export function blankState(today: string): NudgeState {
     dismissed: [],
     week: null,
     lastMatch: null,
+    lastBackup: null,
   };
 }
 
@@ -148,6 +157,7 @@ const texts = (value: unknown) => check(Array.isArray(value), value as unknown[]
 const signed = (value: unknown) =>
   check(typeof value === "number" && Number.isFinite(value) && Math.abs(value) < 1e9, value as number);
 const amount = (value: unknown) => check(signed(value) >= 0, value as number);
+const optional = <T>(value: unknown, read: (value: unknown) => T): T | null => (value === undefined || value === null ? null : read(value));
 // The year limits stop a damaged file from asking for thousands of years of forecast.
 const date = (value: unknown) => check(isDate(value) && value >= "2000-01-01" && value < "2100-01-01", value as string);
 const oneOf = <T extends string>(value: unknown, options: readonly T[]) => check(options.includes(value as T), value as T);
@@ -194,6 +204,7 @@ export function readState(value: unknown): NudgeState | null {
       setupDone: check(typeof saved.setupDone === "boolean", saved.setupDone as boolean),
       startedOn: saved.startedOn === null ? null : date(saved.startedOn),
       balance: signed(saved.balance),
+      cardOwed: optional(saved.cardOwed, amount), // not in data saved before cards were added
       end: date(saved.end),
       cushion: amount(saved.cushion),
       incomes: list(saved.incomes, repeating),
@@ -205,13 +216,14 @@ export function readState(value: unknown): NudgeState | null {
       envelopes,
       log: list(saved.log, (l) => ({
         id: text(l.id), date: date(l.date), text: text(l.text), amount: signed(l.amount), envelope: known(text(l.envelope)),
-        ...(l.kind === undefined ? {} : { kind: oneOf(l.kind, ["match", "planned"] as const) }),
+        ...(l.kind === undefined ? {} : { kind: oneOf(l.kind, ["match", "planned", "income"] as const) }),
       })),
       learned: Object.fromEntries(Object.entries(fields(saved.learned)).map(([word, id]) => [word, known(text(id))])),
       paydays: texts(saved.paydays).map(date),
       dismissed: texts(saved.dismissed),
       week: week(saved.week),
       lastMatch: saved.lastMatch === null ? null : date(saved.lastMatch),
+      lastBackup: optional(saved.lastBackup, date),
     };
   } catch (error) {
     if (error instanceof BadData) return null;
@@ -251,11 +263,18 @@ export function loadState(store: Store): Loaded {
 // --- Backup file ------------------------------------------------------------
 
 const BACKUP_VERSION = 1;
+const BACKUP_DAYS = 7;
+
+/** True when the last backup, or setup if there isn't one, was more than a week ago. */
+export function backupDue(state: NudgeState, today: string): boolean {
+  const since = state.lastBackup ?? state.startedOn;
+  return since !== null && daysBetween(since, today) > BACKUP_DAYS;
+}
 
 export function exportBackup(state: NudgeState, today: string): { fileName: string; text: string } {
   return {
     fileName: `nudge-backup-${today}.json`,
-    text: JSON.stringify({ app: "nudge", version: BACKUP_VERSION, exportedOn: today, state }, null, 2),
+    text: JSON.stringify({ app: "nudge", version: BACKUP_VERSION, exportedOn: today, state: { ...state, lastBackup: today } }, null, 2),
   };
 }
 

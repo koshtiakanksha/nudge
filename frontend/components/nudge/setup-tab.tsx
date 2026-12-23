@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { addEnvelope, addRepeating, editPlan, finishSetup, removeEnvelope, removeFromPlan, setEnvelopeLimit } from "@/lib/nudge/actions";
+import { addEnvelope, addRepeating, bankMoney, editPlan, finishSetup, removeEnvelope, removeFromPlan, setBankMoney, setCardOwed, setEnvelopeLimit } from "@/lib/nudge/actions";
 import { isDate, shortDay } from "@/lib/nudge/dates";
+import { saveFile } from "@/lib/nudge/device";
 import { exactMoney } from "@/lib/nudge/money";
 import { makeRepeating } from "@/lib/nudge/schedule";
 import { blankState, exportBackup, importBackup, newId, OTHER, type Frequency, type NudgeState, type RepeatingItem } from "@/lib/nudge/state";
 import { addDays } from "@/lib/runway";
 import { parseMoney } from "@/lib/student-plan";
+import { HomeScreenGuide } from "./home-screen-guide";
 import { AMOUNT_ERROR, Button, Card, Heading, RemoveButton, SavedAmount, SelectField, TextField } from "./ui";
 import type { Update } from "./use-nudge";
 
@@ -27,9 +29,10 @@ interface Props {
 
 export function SetupTab({ state, today, canSave, update, replace, say, onDone }: Props) {
   // $0 is a real balance, so blank only means "not entered yet".
-  const [balanceEntered, setBalanceEntered] = useState(state.setupDone || state.balance !== 0);
+  const [balanceEntered, setBalanceEntered] = useState(false);
   const [balanceMissing, setBalanceMissing] = useState(false);
-  const entered = balanceEntered || state.setupDone || state.balance !== 0;
+  const entered = balanceEntered || state.setupDone || bankMoney(state) !== 0;
+  const hasData = entered || state.incomes.length + state.bills.length > 0;
 
   const finish = () => {
     if (!entered) return setBalanceMissing(true);
@@ -41,20 +44,32 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
     <>
       <h1 className="font-display text-2xl font-semibold leading-tight">{state.setupDone ? "Setup" : "Set up once"}</h1>
       <p className="mt-1 text-sm text-slate">Income and bills fill themselves in after this. No bank login.</p>
+      {!state.setupDone && <HomeScreenGuide hasNumbers={hasData} />}
 
       <Card className="mt-4 grid grid-cols-2 gap-3">
         <SavedAmount
           label="Money in bank now"
-          value={entered ? state.balance : null}
+          value={entered ? bankMoney(state) : null}
           allowNegative
-          onSave={(balance) => {
+          onSave={(bank) => {
             setBalanceEntered(true);
             setBalanceMissing(false);
-            update((s, day) => editPlan(s, { balance }, day));
+            update((s, day) => setBankMoney(s, bank, day));
           }}
         />
         <EndDate state={state} today={today} update={update} />
         <SavedAmount label="Cushion to keep" value={state.cushion} onSave={(cushion) => update((s, day) => editPlan(s, { cushion }, day))} />
+        <SavedAmount
+          label="Card owed (optional)"
+          value={state.cardOwed}
+          onSave={(owed) => update((s, day) => setCardOwed(s, owed, day))}
+          onClear={() => update((s, day) => setCardOwed(s, null, day))}
+        />
+        {state.cardOwed !== null && (
+          <p className="col-span-2 text-sm text-slate">
+            Your credit card balance counts as already spent, so {exactMoney(state.balance)} is yours to plan with. Don&apos;t add card payments as a bill, or they count twice.
+          </p>
+        )}
       </Card>
 
       <Heading>Money coming in</Heading>
@@ -107,6 +122,12 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
         </>
       )}
 
+      {state.setupDone && (
+        <div className="mt-6">
+          <HomeScreenGuide hasNumbers />
+        </div>
+      )}
+
       <Heading>Backup</Heading>
       <Card>
         <p className="text-sm text-slate">
@@ -114,7 +135,11 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
             ? "Everything is saved in this browser only, and a browser can clear it. Export a file now and then, or to move to another device."
             : "This browser isn't letting us save, so export a file before you leave."}
         </p>
-        <Backup hasData={entered || state.incomes.length + state.bills.length > 0} state={state} today={today} replace={replace} say={say} />
+        {state.lastBackup && <p className="mt-2 text-sm text-slate">Last exported {state.lastBackup === today ? "today" : shortDay(state.lastBackup)}.</p>}
+        <div className="mt-3 grid grid-cols-2 items-start gap-3">
+          <ExportButton state={state} today={today} update={update} say={say} />
+          <ImportButton hasData={hasData} replace={replace} say={say} />
+        </div>
       </Card>
 
       <button
@@ -294,21 +319,17 @@ export function ImportButton({ hasData, replace, say }: { hasData: boolean; repl
   );
 }
 
-function Backup({ state, today, hasData, replace, say }: { state: NudgeState; today: string; hasData: boolean; replace: (state: NudgeState) => void; say: (message: string) => void }) {
-  const download = () => {
+/** Also used by the reminder on This week. */
+export function ExportButton({ state, today, update, say, primary }: { state: NudgeState; today: string; update: Update; say: (message: string) => void; primary?: boolean }) {
+  const save = async () => {
     const { fileName, text } = exportBackup(state, today);
-    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fileName;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10_000); // some browsers read it after the click
+    if (!(await saveFile(fileName, text))) return;
+    update((s, day) => ({ ...s, lastBackup: day }));
     say(`Exported ${fileName}`);
   };
   return (
-    <div className="mt-3 grid grid-cols-2 items-start gap-3">
-      <Button onClick={download}>Export</Button>
-      <ImportButton hasData={hasData} replace={replace} say={say} />
-    </div>
+    <Button primary={primary} className="w-full" onClick={save}>
+      Export
+    </Button>
   );
 }

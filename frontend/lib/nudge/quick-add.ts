@@ -1,4 +1,4 @@
-/** Reads short notes like "walmart 37" and "concert 90 in March". */
+/** Reads short notes like "walmart 37", "+25 venmo" and "concert 90 in March". */
 import { addDays } from "../runway";
 import { isDate, weekday } from "./dates";
 import type { NudgeState } from "./state";
@@ -60,15 +60,23 @@ const dateIn = (year: number, month: number, day: number) =>
 
 export interface Purchase {
   text: string;
+  /** Negative for money that came in. */
   amount: number;
   date: string;
 }
 
-const OLDEST_DAYS = 60;
+const PLUS_NUMBER = new RegExp(`^\\+\\$?(${NUMBER})$`); // "+25"
+const MONEY_BACK = /^(refund(s|ed)?|reimbursed?|reimbursement|cashback)$/;
+
+export const OLDEST_DAYS = 60;
 
 export function parsePurchase(input: string, today: string): Purchase | { error: string } {
-  let words = wordsOf(input);
+  let words = wordsOf(input.replace(/^\s*\+\s+/, "+"));
   let date = today;
+  const plus = words.findIndex((word) => PLUS_NUMBER.test(word));
+  const moneyIn = plus >= 0 || words.some((word) => MONEY_BACK.test(word)) || /\bpaid me back\b/.test(words.join(" "));
+  // The $ makes it the amount, whatever other numbers there are.
+  if (plus >= 0) words[plus] = `$${words[plus].replace(/^\+\$?/, "")}`;
 
   const found = takeMonth(words, false);
   if (found) {
@@ -94,7 +102,8 @@ export function parsePurchase(input: string, today: string): Purchase | { error:
 
   const taken = takeAmount(words);
   if (!taken) return { error: 'Add an amount, like "walmart 37"' };
-  return { text: taken.rest.filter((word) => !FILLER.has(word)).join(" ") || "purchase", amount: taken.amount, date };
+  const text = taken.rest.filter((word) => !FILLER.has(word)).join(" ");
+  return { text: text || (moneyIn ? "money in" : "purchase"), amount: moneyIn ? -taken.amount : taken.amount, date };
 }
 
 const cleanWord = (word: string) => word.toLowerCase().replace(/[^a-z0-9-]/g, "");
@@ -121,17 +130,17 @@ export function wordToLearn(text: string): string | null {
   return word && text !== "purchase" ? word : null;
 }
 
-// --- What if ------------------------------------------------------------------
+// --- Coming up ------------------------------------------------------------------
 
-export interface WhatIfGuess {
+export interface ComingUpGuess {
   name: string;
   amount: number | null;
   date: string | null;
   direction: "in" | "out";
 }
 
-/** Fills in the What if form. Everything here is a guess the user can change. */
-export function guessWhatIf(input: string, today: string): WhatIfGuess {
+/** Fills in the Coming up form. Everything here is a guess the user can change. */
+export function guessComingUp(input: string, today: string): ComingUpGuess {
   const words = wordsOf(input);
   const text = words.join(" ");
   const moneyIn = /\b(got|earn|earned|refund|bonus|sell|sold|job|paid me|gift from)\b/.test(text);
