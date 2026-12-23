@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/format";
-import { addGoal, addPlan, addRepeating, dismissMonthly, removeFromPlan } from "@/lib/nudge/actions";
+import { addGoal, addPlan, dismissMonthly, removeFromPlan, saveCategory } from "@/lib/nudge/actions";
 import { isDate, shortDay } from "@/lib/nudge/dates";
 import { forecast } from "@/lib/nudge/forecast";
 import { insights } from "@/lib/nudge/insights";
@@ -95,21 +95,21 @@ function Insights({ state, today, update, say }: Props) {
   return (
     <Card className="py-1">
       <ul className="divide-y divide-line">
-        {found.map(({ text, bill }) => (
+        {found.map(({ text, offer }) => (
           <li key={text} className="break-words py-2.5">
             {text}
-            {bill && (
+            {offer && (
               <div className="mt-2 grid grid-cols-2 gap-3">
                 <Button
                   primary
                   onClick={() => {
-                    update((s, day) => addRepeating(s, "bills", bill.item, day));
-                    say(`Added ${bill.item.name} as a monthly bill.`);
+                    update((s, day) => saveCategory(s, offer.category, day));
+                    say(`Added ${offer.category.name}. It pays itself from now on.`);
                   }}
                 >
-                  Add as bill
+                  Add it
                 </Button>
-                <Button onClick={() => update((s) => dismissMonthly(s, bill.key))}>No</Button>
+                <Button onClick={() => update((s) => dismissMonthly(s, offer.key))}>No</Button>
               </div>
             )}
           </li>

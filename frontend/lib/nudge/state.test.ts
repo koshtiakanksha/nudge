@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bought, stateWith, WED } from "./fixtures";
-import { backupDue, exportBackup, importBackup, loadState, readState, saveState, STORAGE_KEY } from "./state";
+import { backupDue, exportBackup, importBackup, loadState, readState, OLD_KEY, saveState, STORAGE_KEY } from "./state";
 import { ensureWeek } from "./week";
 
 const store = (initial?: string) => {
@@ -8,7 +8,7 @@ const store = (initial?: string) => {
   return { getItem: (key: string) => (key === STORAGE_KEY ? saved : null), setItem: (_: string, value: string) => void (saved = value) };
 };
 const full = ensureWeek(stateWith({
-  log: [bought(WED, "coffee", 5), bought(WED, "not logged", 9, "other", "match"), bought(WED, "venmo", -25, "other", "income")],
+  log: [bought(WED, "coffee", 5), bought(WED, "not logged", 9, "other", "match"), bought(WED, "venmo", -25, "other", "income"), { ...bought(WED, "purchase", 37, "other"), unsorted: true }],
   goals: [{ id: "g", name: "Trip", amount: 400, date: "2027-03-10" }],
   plans: [{ id: "p", name: "Refund", amount: 30, direction: "in", date: "2027-02-10" }],
   paydays: ["2027-01-01"], lastMatch: WED, cardOwed: 120.5, lastBackup: "2027-01-02", history: [{ month: "2026-11", totals: { groc: 210.5 } }],
@@ -34,6 +34,50 @@ describe("saving", () => {
   });
 });
 
+describe("moving bills and envelopes into categories", () => {
+  const { categories, ...rest } = full;
+  // Exactly what Nudge saved before categories.
+  const old = {
+    ...rest,
+    balance: 1850.75,
+    bills: [
+      { id: "b1", name: "Rent", amount: 620, frequency: "monthly", next: "2027-01-31", dayOfMonth: 31 },
+      { id: "groc", name: "Milk", amount: 9.5, frequency: "weekly", next: "2027-01-09" },
+      { id: "b3", name: "Gym", amount: 20, frequency: "biweekly", next: "2027-01-12" },
+    ],
+    envelopes: [{ id: "groc", name: "Groceries", limit: 75, per: "week" }, { id: "shop", name: "Shopping", limit: 60, per: "month" }, { id: "other", name: "Other", limit: 20, per: "week" }],
+    log: [{ id: "l1", date: WED, text: "walmart", amount: 37, envelope: "groc" }, { id: "l2", date: WED, text: "Trip", amount: 90, envelope: "other", kind: "planned" }],
+    learned: { walmart: "groc" },
+    history: [{ month: "2026-11", totals: { groc: 210.5, shop: 40 } }],
+  };
+  it("keeps every name, amount, date and past total", () => {
+    const state = readState(old)!;
+    expect(state.categories).toEqual([
+      { id: "b1", name: "Rent", amount: 620, per: "month", type: "spending", next: "2027-01-31", dayOfMonth: 31 },
+      { id: "bill-groc", name: "Milk", amount: 9.5, per: "week", type: "spending", next: "2027-01-09" }, // the envelope keeps the id its purchases use
+      { id: "b3", name: "Gym", amount: 20, per: "biweekly", type: "spending", next: "2027-01-12" },
+      { id: "groc", name: "Groceries", amount: 75, per: "week", type: "spending" },
+      { id: "shop", name: "Shopping", amount: 60, per: "month", type: "spending" },
+      { id: "other", name: "Other", amount: 20, per: "week", type: "spending" },
+    ]);
+    expect(state.log).toEqual([{ id: "l1", date: WED, text: "walmart", amount: 37, category: "groc" }, { id: "l2", date: WED, text: "Trip", amount: 90, category: "other", kind: "planned" }]);
+    expect(state).toMatchObject({ balance: 1850.75, learned: old.learned, history: old.history, incomes: old.incomes, goals: old.goals, plans: old.plans, week: old.week });
+    expect(readState(JSON.parse(JSON.stringify(state)))).toEqual(state); // and it doesn't change again
+  });
+  it("reads the old copy once, and never writes to it", () => {
+    const saved: Record<string, string> = { [OLD_KEY]: JSON.stringify(old) };
+    const both = { getItem: (key: string) => saved[key] ?? null, setItem: (key: string, value: string) => void (saved[key] = value) };
+    const first = loadState(both);
+    if (first.status !== "ok") throw new Error("didn't load");
+    saveState(both, { ...first.state, balance: 5 });
+    expect(saved[OLD_KEY]).toBe(JSON.stringify(old));
+    expect(loadState(both)).toMatchObject({ state: { balance: 5 } });
+  });
+  it("still opens a backup made before the change", () => {
+    expect(importBackup(JSON.stringify({ app: "nudge", version: 1, state: old }))).toEqual({ state: readState(old) });
+  });
+});
+
 describe("backupDue", () => {
   const due = (lastBackup: string | null, startedOn: string | null = "2026-09-01") => backupDue(stateWith({ lastBackup, startedOn }), WED);
   it("starts the day after a week has passed", () => {
@@ -55,18 +99,18 @@ describe("backup file", () => {
   });
   it("refuses other files and other versions", () => {
     for (const text of ["hello", "[]", "null", '{"app":"else"}']) expect(importBackup(text)).toEqual({ error: "That isn't a Nudge backup file." });
-    expect(importBackup('{"app":"nudge","version":2}')).toEqual({ error: "That backup was made by a different version of Nudge." });
+    expect(importBackup('{"app":"nudge","version":3}')).toEqual({ error: "That backup was made by a different version of Nudge." });
   });
   it.each([
-    ["a bad date", { end: "2027-02-31" }], ["a far-off date", { end: "9999-12-31" }], ["a past month that isn't one", { history: [{ month: "2026-13", totals: {} }] }], ["a negative past total", { history: [{ month: "2026-11", totals: { eat: -1 } }] }], ["a negative card balance", { cardOwed: -5 }], ["a negative bill", { bills: [{ ...full.bills[0], amount: -5 }] }],
-    ["a monthly bill with no day", { bills: [{ ...full.bills[0], dayOfMonth: undefined }] }], ["a missing list", { log: undefined }],
+    ["a bad date", { end: "2027-02-31" }], ["a far-off date", { end: "9999-12-31" }], ["a past month that isn't one", { history: [{ month: "2026-13", totals: {} }] }], ["a negative past total", { history: [{ month: "2026-11", totals: { eat: -1 } }] }], ["a negative card balance", { cardOwed: -5 }], ["a negative bill", { categories: [{ ...full.categories[0], amount: -5 }] }],
+    ["a monthly bill with no day", { categories: [{ ...full.categories[0], dayOfMonth: undefined }] }], ["a missing list", { log: undefined }],
   ])("refuses one with %s", (_, change) => {
-    const text = JSON.stringify({ app: "nudge", version: 1, state: { ...full, ...change } });
+    const text = JSON.stringify({ app: "nudge", version: 2, state: { ...full, ...change } });
     expect(importBackup(text)).toEqual({ error: "That backup is damaged, so nothing was changed." });
   });
   it("always has Other, and sends lost purchases there", () => {
-    const state = readState({ ...full, envelopes: [], log: [bought(WED, "coffee", 5, "gone")] })!;
-    expect(state.envelopes.map((e) => e.id)).toEqual(["other"]);
-    expect(state.log[0].envelope).toBe("other");
+    const state = readState({ ...full, categories: [], log: [bought(WED, "coffee", 5, "gone")] })!;
+    expect(state.categories.map((e) => e.id)).toEqual(["other"]);
+    expect(state.log[0].category).toBe("other");
   });
 });

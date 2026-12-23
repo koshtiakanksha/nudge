@@ -10,16 +10,18 @@ and how far you could safely go. No account, no bank login, no uploads.
 
 ## The student app
 
-- **This week:** what's left in your envelopes, the most you could safely
+- **This week:** what's left of your budget, the most you could safely
   spend, quick add ("coffee 4.50", or "+25 venmo" for money back), and a
-  check against your real bank balance.
+  check against your real bank balance. Quick add knows about 200 US stores,
+  forgives typos, and remembers your corrections. Type just "37" to sort it
+  later.
 - **Plan:** where your money is heading, how sure that is, your tightest
   day, goals, and "Coming up" for one-off costs and income.
-- **History:** each month's spending by envelope and your repeat purchases,
+- **History:** each month's spent and saved by category, your repeat purchases,
   or a whole year at a glance. You can type in totals for months from before
   Nudge. They're only for looking back and never change your balance.
-- **Setup:** balance, credit card owed (optional), cushion, bills and
-  income, envelopes, and backup.
+- **Setup:** balance, credit card owed (optional), cushion, money coming in,
+  categories, and backup. A category with a due date pays itself.
 - **Quick page (`/quick`):** fill in a few blanks and see whether your
   money lasts. Nothing else to set up.
 
@@ -32,7 +34,7 @@ clear them, so Setup has Export and Import to keep a backup file.
 
 ### How the numbers work
 
-- **What's left to spend** is your envelope budget minus what you've logged.
+- **What's left to spend** is your everyday budget minus what you've logged.
 - **The safe maximum** is the most you can spend each week, at a steady
   pace, without the end of this week or any later day dropping below your
   cushion. It counts every bill and payday in the plan. It is set when the
@@ -40,7 +42,7 @@ clear them, so Setup has Export and Import to keep a backup file.
   instead of quietly lowering the target.
 - **"Go easy until Saturday"** appears when the week works out overall but
   the money isn't all there yet, such as rent on Friday and pay on Saturday.
-- **The forecast** follows your envelopes. After two weeks of logged
+- **The forecast** follows your budget. After two weeks of logged
   spending it moves halfway towards what you actually spend. The line
   includes an average for surprise costs.
 - **How sure** comes from 300 simulated versions of the rest of your plan,

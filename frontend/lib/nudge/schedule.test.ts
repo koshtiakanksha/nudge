@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { stateWith, WED } from "./fixtures";
-import { awaitingAnswer, catchUp, makeRepeating, nextAfter, upcoming } from "./schedule";
+import { bought, stateWith, WED } from "./fixtures";
+import { awaitingAnswer, catchUp, makeBill, nextAfter, upcoming } from "./schedule";
 
 describe("catchUp", () => {
   it("fills in what happened while the app was closed", () => {
@@ -10,7 +10,8 @@ describe("catchUp", () => {
     ]);
     expect(state.balance).toBe(3300);
     expect(state.incomes[0].next).toBe("2027-02-12");
-    expect(state.bills[0].next).toBe("2027-03-01");
+    expect(state.categories[0].next).toBe("2027-03-01");
+    expect(state.log).toMatchObject([{ date: "2027-02-01", text: "Rent", amount: 500, category: "rent", kind: "bill" }]);
     expect(state.paydays).toEqual(["2027-01-15", "2027-01-29"]);
   });
   it("does nothing the second time, or when nothing is due", () => {
@@ -20,16 +21,16 @@ describe("catchUp", () => {
     expect(catchUp(state, WED).state).toBe(state);
   });
   it("returns a bill on the 31st to the 31st after February", () => {
-    let bill = makeRepeating("b", "Rent", 500, "monthly", "2027-01-31");
+    let bill = makeBill("b", "Rent", 500, "month", "2027-01-31");
     const dates = [];
     for (let i = 0; i < 4; i++) {
-      dates.push(bill.next);
-      bill = { ...bill, next: nextAfter(bill, bill.next) };
+      dates.push(bill.next!);
+      bill = { ...bill, next: nextAfter({ ...bill, next: bill.next! }, bill.next!) };
     }
     expect(dates).toEqual(["2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"]);
   });
   it("doesn't lose cents", () => {
-    const bills = [makeRepeating("a", "A", 0.1, "weekly", WED), makeRepeating("b", "B", 0.2, "weekly", WED)];
+    const bills = [makeBill("a", "A", 0.1, "week", WED), makeBill("b", "B", 0.2, "week", WED)];
     expect(catchUp(stateWith({ balance: 1, incomes: [], bills }), WED).state.balance).toBe(0.7);
   });
 });
@@ -50,5 +51,24 @@ describe("upcoming", () => {
     expect(upcoming(state, "2027-01-05")).toHaveLength(1);
     expect(upcoming(state, WED)).toHaveLength(0);
     expect(awaitingAnswer(state, WED).plans).toHaveLength(1);
+  });
+  describe("saving", () => {
+    const save = (per: "week" | "month", more = {}) =>
+      stateWith({ incomes: [], bills: [{ id: "inv", name: "Investing", amount: 100, per, type: "saving" }], end: "2027-02-28", ...more });
+    const list = (state: ReturnType<typeof save>) => upcoming(state, WED).map((e) => [e.date, e.amount, e.kind]);
+    it("without a due date is set aside by the end of each month", () => {
+      expect(list(save("month"))).toEqual([["2027-01-31", -100, "saving"], ["2027-02-28", -100, "saving"]]);
+    });
+    it("or each week", () => {
+      expect(list(save("week", { end: "2027-01-17" }))).toEqual([["2027-01-10", -100, "saving"], ["2027-01-17", -100, "saving"]]);
+    });
+    it("only sets aside what hasn't been saved yet", () => {
+      expect(list(save("month", { log: [bought(WED, "etf", 60, "inv", "saving")] }))[0]).toEqual(["2027-01-31", -40, "saving"]);
+      expect(list(save("month", { log: [bought(WED, "etf", 160, "inv", "saving")] }))).toEqual([["2027-02-28", -100, "saving"]]);
+    });
+    it("with a due date pays itself like a bill", () => {
+      const state = stateWith({ incomes: [], bills: [makeBill("inv", "Investing", 100, "month", "2027-01-10", "saving")], end: "2027-01-31" });
+      expect(list(state)).toEqual([["2027-01-10", -100, "saving"]]);
+    });
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { editPlan, finishSetup, logPurchase, matchBank, setEnvelopeLimit } from "./actions";
+import { editPlan, finishSetup, logPurchase, matchBank, saveCategory } from "./actions";
 import { bought, stateWith, WED } from "./fixtures";
-import { catchUp, makeRepeating } from "./schedule";
+import { catchUp, makeBill, makeRepeating } from "./schedule";
 import { blankState } from "./state";
 import { computeWeek, ensureWeek, laterWeeks, planWeeks, replanWeek, thisWeek } from "./week";
 
@@ -40,14 +40,14 @@ describe("this week's number", () => {
   const state = stateWith({ ...plain, balance: 140, end: "2027-01-17" });
   it("stays fixed as money is spent", () => {
     const start = ensureWeek(state, "2027-01-04");
-    const after = logPurchase(start, { text: "shoes", amount: 90, date: WED }, "shop");
+    const after = logPurchase(start, { text: "shoes", amount: 90, date: WED }, "shop", WED);
     expect(thisWeek(start, "2027-01-04")).toMatchObject({ planned: 70, left: 70 });
     expect(thisWeek(after, WED)).toMatchObject({ planned: 70, spent: 90, left: -20 });
   });
   it("still shows overspending after a Setup edit", () => {
-    const over = logPurchase(ensureWeek(state, "2027-01-04"), { text: "shoes", amount: 90, date: WED }, "shop");
+    const over = logPurchase(ensureWeek(state, "2027-01-04"), { text: "shoes", amount: 90, date: WED }, "shop", WED);
     expect(thisWeek(editPlan(over, { cushion: 0 }, WED), WED).left).toBe(-20);
-    expect(thisWeek(setEnvelopeLimit(over, "shop", 5), WED).left).toBe(-20);
+    expect(thisWeek(saveCategory(over, { ...over.categories.find((c) => c.id === "shop")!, amount: 5 }, WED), WED).left).toBe(-20);
   });
   it("is the same if the app is first opened midweek, after payday", () => {
     const withPay = { ...state, incomes: [makeRepeating("p", "Pay", 140, "weekly", "2027-01-05")], end: "2027-01-10" };
@@ -55,7 +55,7 @@ describe("this week's number", () => {
     expect(computeWeek(catchUp(withPay, WED).state, WED).amount).toBe(monday);
   });
   it("starts again on Monday, with overspending taken out of what's left", () => {
-    const over = logPurchase(ensureWeek(state, "2027-01-04"), { text: "shoes", amount: 90, date: WED }, "shop");
+    const over = logPurchase(ensureWeek(state, "2027-01-04"), { text: "shoes", amount: 90, date: WED }, "shop", WED);
     expect(thisWeek(over, "2027-01-11")).toMatchObject({ planned: 50, spent: 0, left: 50 });
   });
   it("covers only the days left in the setup week", () => {
@@ -82,7 +82,7 @@ describe("this week's number", () => {
 
 describe("goEasy", () => {
   const tight = stateWith({
-    balance: 600, incomes: [makeRepeating("p", "Pay", 1500, "biweekly", "2027-01-09")], bills: [makeRepeating("r", "Rent", 560, "monthly", "2027-01-08")],
+    balance: 600, incomes: [makeRepeating("p", "Pay", 1500, "biweekly", "2027-01-09")], bills: [makeBill("r", "Rent", 560, "month", "2027-01-08")],
   });
   it("warns about rent on Friday when pay comes on Saturday", () => {
     expect(thisWeek(tight, WED).goEasy).toEqual({ amount: 0, until: "2027-01-09", lowDate: "2027-01-08", lowBalance: 40 });

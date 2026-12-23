@@ -3,11 +3,11 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/format";
-import { addMonths, deletePastMonth, firstMonth, monthName, monthOf, monthsToAdd, monthSpending, monthView, savePastMonth, yearView } from "@/lib/nudge/history";
+import { addMonths, deletePastMonth, firstMonth, monthName, monthOf, monthsToAdd, monthSpending, monthView, savePastMonth, yearView, type CategoryMonth } from "@/lib/nudge/history";
 import { exactMoney, money } from "@/lib/nudge/money";
 import type { NudgeState } from "@/lib/nudge/state";
 import { parseMoney } from "@/lib/student-plan";
-import { AMOUNT_ERROR, Button, Card, Heading, SelectField, TextField } from "./ui";
+import { AMOUNT_ERROR, Button, Card, Heading, Meter, SelectField, TextField } from "./ui";
 import type { Update } from "./use-nudge";
 import { YearChart } from "./year-chart";
 
@@ -84,7 +84,7 @@ export function HistoryTab(props: Props) {
           Add a past month
         </Button>
       )}
-      <p className="mt-3 text-sm text-slate">Everyday spending only. Rent, bills and planned items aren&apos;t included.</p>
+      <p className="mt-3 text-sm text-slate">Goals and Coming up items aren&apos;t included.</p>
     </>
   );
 }
@@ -115,21 +115,25 @@ export function Year({ state, today, year, first, move, onOpen }: YearProps) {
           <dl className="divide-y divide-line">
             <div className={row}>
               <dt>
-                Monthly average <span className="text-sm text-slate">{stats.count} finished {stats.count === 1 ? "month" : "months"}</span>
+                Average spent <span className="text-sm text-slate">{stats.count} finished {stats.count === 1 ? "month" : "months"}</span>
               </dt>
-              <dd className="font-semibold tabular-nums">{money(stats.average)}</dd>
+              <dd className="font-semibold tabular-nums">{money(stats.averageSpent)}</dd>
+            </div>
+            <div className={row}>
+              <dt>Average saved</dt>
+              <dd className="font-semibold tabular-nums">{money(stats.averageSaved)}</dd>
             </div>
             <div className={row}>
               <dt>
-                Biggest <span className="text-sm text-slate">{monthName(stats.biggest.month)}</span>
+                Most spent <span className="text-sm text-slate">{monthName(stats.biggest.month)}</span>
               </dt>
-              <dd className="tabular-nums">{money(stats.biggest.total)}</dd>
+              <dd className="tabular-nums">{money(stats.biggest.spent)}</dd>
             </div>
             <div className={row}>
               <dt>
-                Smallest <span className="text-sm text-slate">{monthName(stats.smallest.month)}</span>
+                Least spent <span className="text-sm text-slate">{monthName(stats.smallest.month)}</span>
               </dt>
-              <dd className="tabular-nums">{money(stats.smallest.total)}</dd>
+              <dd className="tabular-nums">{money(stats.smallest.spent)}</dd>
             </div>
           </dl>
         ) : (
@@ -183,25 +187,18 @@ export function Month({ state, month, current, onType, onDelete }: MonthProps) {
   return (
     <>
       <Card>
-        <p className="text-sm text-slate">{current ? "Spent so far" : "Spent"}</p>
-        <p className="font-display text-4xl font-semibold leading-tight">{exactMoney(view.total)}</p>
-        <ul className="mt-2 divide-y divide-line">
-          {view.envelopes.map(({ envelope, used, limit, over }) => (
-            <li key={envelope.id} className="py-3 last:pb-0">
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="min-w-0 break-words font-medium">{envelope.name}</span>
-                <span className="shrink-0 text-sm text-slate">
-                  {exactMoney(used)} of {money(limit)}
-                </span>
-              </div>
-              <div aria-hidden className="mt-1.5 h-2 overflow-hidden rounded-full bg-line">
-                <div className={cn("h-full rounded-full", over > 0 ? "bg-clay" : "bg-moss")} style={{ width: `${over > 0 ? 100 : limit > 0 ? Math.max(0, used / limit) * 100 : 0}%` }} />
-              </div>
-              {over > 0 && <p className="mt-1 text-sm text-clay">{exactMoney(over)} over</p>}
-            </li>
-          ))}
-        </ul>
-        <p className="mt-3 text-sm text-slate">Compared with today&apos;s limits. Weekly ones are shown as a month&apos;s worth.</p>
+        <dl className="grid grid-cols-2 gap-3">
+          <Figure label={current ? "Spent so far" : "Spent"} amount={view.spent} />
+          <Figure label={current ? "Saved so far" : "Saved"} amount={view.saved} />
+        </dl>
+        <Rows rows={view.spending} />
+        {view.saving.length > 0 && (
+          <>
+            <h3 className="mt-4 border-t border-line pt-3 text-sm text-slate">Saving</h3>
+            <Rows rows={view.saving} saving />
+          </>
+        )}
+        <p className="mt-3 text-sm text-slate">Compared with today&apos;s amounts. Weekly ones are shown as a month&apos;s worth.</p>
       </Card>
 
       {view.repeats.length > 0 && (
@@ -238,17 +235,47 @@ export function Month({ state, month, current, onType, onDelete }: MonthProps) {
   );
 }
 
-/** One total per envelope. Starts from what's already known about the month. */
+function Figure({ label, amount }: { label: string; amount: number }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-sm text-slate">{label}</dt>
+      <dd className="break-words font-display text-3xl font-semibold leading-tight">{exactMoney(amount)}</dd>
+    </div>
+  );
+}
+
+function Rows({ rows, saving = false }: { rows: CategoryMonth[]; saving?: boolean }) {
+  return (
+    <ul className="mt-2 divide-y divide-line">
+      {rows.map(({ category, used, planned, over }) => (
+        <li key={category.id} className="py-3 last:pb-0">
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 break-words font-medium">{category.name}</span>
+            <span className="shrink-0 text-sm text-slate">
+              {exactMoney(used)} of {money(planned)}
+            </span>
+          </div>
+          <Meter used={used} of={planned} over={!saving && over > 0} />
+          {over > 0 && <p className={cn("mt-1 text-sm", saving ? "text-moss" : "text-clay")}>{exactMoney(over)} {saving ? "more than planned" : "over"}</p>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One total per category. Starts from what's already known about the month. */
 export function PastMonthForm({ state, today, update, say, first, onClose }: Props & { first: string; onClose: (saved: string | null) => void }) {
   const editing = state.history.some((past) => past.month === first);
   const known = (month: string) =>
-    Object.fromEntries(Object.entries(monthSpending(state, month).byEnvelope).map(([id, total]) => [id, total > 0 ? String(total) : ""]));
+    Object.fromEntries(Object.entries(monthSpending(state, month).byCategory).map(([id, total]) => [id, total > 0 ? String(total) : ""]));
   const [month, setMonth] = useState(first);
   const [text, setText] = useState<Record<string, string>>(() => known(first));
   const [touched, setTouched] = useState(false);
   const [tried, setTried] = useState(false);
   const amount = (id: string) => (text[id]?.trim() ? parseMoney(text[id]) : 0);
-  const amounts = state.envelopes.map((e) => [e.id, amount(e.id)] as const);
+  const start = monthSpending(state, first).byCategory;
+  const categories = state.categories.filter((c) => !c.removed || start[c.id]);
+  const amounts = categories.map((c) => [c.id, amount(c.id)] as const);
   const empty = amounts.every(([, value]) => value === 0);
 
   const save = (event: React.FormEvent) => {
@@ -263,7 +290,7 @@ export function PastMonthForm({ state, today, update, say, first, onClose }: Pro
   return (
     <>
       <h1 className="font-display text-2xl font-semibold leading-tight">{editing ? `Edit ${monthName(month)}` : "Add a past month"}</h1>
-      <p className="mt-1 text-sm text-slate">One total per envelope. This is only for looking back, so it doesn&apos;t change your balance or this week.</p>
+      <p className="mt-1 text-sm text-slate">One total per category. This is only for looking back, so it doesn&apos;t change your balance or this week.</p>
       <Card className="mt-4">
         <form onSubmit={save} noValidate>
           {!editing && (
@@ -280,17 +307,17 @@ export function PastMonthForm({ state, today, update, say, first, onClose }: Pro
             </div>
           )}
           <div className="grid grid-cols-2 gap-3">
-            {state.envelopes.map((envelope) => (
+            {categories.map((category) => (
               <TextField
-                key={envelope.id}
-                label={envelope.name}
+                key={category.id}
+                label={category.type === "saving" ? `${category.name} (saved)` : category.name}
                 inputMode="decimal"
                 maxLength={14}
                 placeholder="0"
-                value={text[envelope.id] ?? ""}
-                error={tried && amount(envelope.id) === null ? AMOUNT_ERROR : null}
+                value={text[category.id] ?? ""}
+                error={tried && amount(category.id) === null ? AMOUNT_ERROR : null}
                 onChange={(value) => {
-                  setText({ ...text, [envelope.id]: value });
+                  setText({ ...text, [category.id]: value });
                   setTouched(true);
                 }}
               />

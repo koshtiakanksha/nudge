@@ -2,20 +2,21 @@
 
 import { useId, useRef, useState } from "react";
 import { cn } from "@/lib/format";
-import { answerPlanned, deleteLogItem, editLogItem, logIncome, logPurchase, matchBank } from "@/lib/nudge/actions";
+import { answerPlanned, canMove, deleteLogItem, editLogItem, logIncome, logPurchase, logUnsorted, matchBank, sortItem, toSort } from "@/lib/nudge/actions";
+import { loggable } from "@/lib/nudge/categories";
 import { earlier, isDate, shortDay } from "@/lib/nudge/dates";
-import { actualPerWeek, envelopesPerWeek } from "@/lib/nudge/forecast";
-import { envelopeUse } from "@/lib/nudge/insights";
+import { actualPerWeek, budgetPerWeek } from "@/lib/nudge/forecast";
+import { categoryUse } from "@/lib/nudge/insights";
 import { add, exactMoney, money } from "@/lib/nudge/money";
-import { envelopeFor, OLDEST_DAYS, parsePurchase, wordToLearn, type Purchase } from "@/lib/nudge/quick-add";
+import { categoryFor, nameToLearn, OLDEST_DAYS, parsePurchase, recognize, UNNAMED, usedBefore, type Purchase } from "@/lib/nudge/quick-add";
 import { awaitingAnswer } from "@/lib/nudge/schedule";
-import { backupDue, isEveryday, type LogItem, type NudgeState } from "@/lib/nudge/state";
+import { backupDue, type Category, type LogItem, type NudgeState } from "@/lib/nudge/state";
 import { thisWeek } from "@/lib/nudge/week";
-import { goEasyText, hero, loggedText, matchText, reasonFor, recentItems } from "@/lib/nudge/week-view";
+import { goEasyText, hero, loggedText, matchText, readAs, reasonFor, recentItems } from "@/lib/nudge/week-view";
 import { addDays } from "@/lib/runway";
 import { parseMoney } from "@/lib/student-plan";
 import { ExportButton } from "./setup-tab";
-import { AMOUNT_ERROR, Button, Card, Heading, RemoveButton, SelectField, TextField } from "./ui";
+import { AMOUNT_ERROR, Button, Card, Heading, Meter, PER_TEXT, RemoveButton, SelectField, TextField } from "./ui";
 import type { Update } from "./use-nudge";
 
 const RECENT = 8;
@@ -34,9 +35,10 @@ export function WeekTab(props: Props) {
       <LeftToSpend {...props} />
       <PlannedQuestions {...props} />
       <QuickAdd {...props} />
+      <ToSort {...props} />
       <BackupReminder {...props} />
-      <Heading>Envelopes</Heading>
-      <Envelopes {...props} />
+      <Heading>Categories</Heading>
+      <Categories {...props} />
       <Heading>Match your bank</Heading>
       <BankMatch {...props} />
       <Heading>Recent</Heading>
@@ -149,13 +151,16 @@ function QuickAdd({ state, today, update, say }: Props) {
   const [asking, setAsking] = useState<Purchase | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const moneyIn = !!asking && asking.amount < 0;
-  // "venmo" can be for anything, so money in is asked every time.
-  const word = asking && !moneyIn ? wordToLearn(asking.text) : null;
-  const usual = asking && envelopeFor(state, asking.text);
+  const before = asking ? usedBefore(state, asking.text) : [];
+  const several = !moneyIn && before.length > 1;
+  // "venmo" can be for anything, so money in is asked every time. So is a store that goes to several categories.
+  const name = asking && !moneyIn ? nameToLearn(state, asking.text) : null;
+  const usual = asking && (before[0] ?? categoryFor(state, asking.text));
 
-  const log = (purchase: Purchase, envelope: string, learn: string | null) => {
-    update((s) => logPurchase(s, purchase, envelope, learn));
-    say(loggedText(purchase, state.envelopes.find((e) => e.id === envelope)?.name ?? "Other", today));
+  const log = (purchase: Purchase, category: string, learn: string | null) => {
+    const known = purchase.amount > 0 ? recognize(state, purchase.text) : null;
+    update((s, day) => logPurchase(s, purchase, category, day, learn));
+    say(loggedText(purchase, state.categories.find((e) => e.id === category)?.name ?? "Other", today) + readAs(known));
     done();
   };
   const extra = (income: Purchase) => {
@@ -176,8 +181,13 @@ function QuickAdd({ state, today, update, say }: Props) {
       return setError(purchase.error);
     }
     setError(null);
-    const envelope = purchase.amount < 0 ? null : envelopeFor(state, purchase.text);
-    if (envelope) log(purchase, envelope, null);
+    if (purchase.amount > 0 && purchase.text === UNNAMED) {
+      update((s, day) => logUnsorted(s, purchase, day));
+      say(`${exactMoney(purchase.amount)} saved. Sort it when you like.`);
+      return done();
+    }
+    const category = purchase.amount < 0 || usedBefore(state, purchase.text).length > 1 ? null : categoryFor(state, purchase.text);
+    if (category) log(purchase, category, null);
     else setAsking(purchase);
   };
 
@@ -205,7 +215,7 @@ function QuickAdd({ state, today, update, say }: Props) {
           Add
         </Button>
       </form>
-      {!error && !asking && <p className="mt-2 text-sm text-slate">Money back? Try &quot;+25 venmo&quot; or &quot;refund 40&quot;.</p>}
+      {!error && !asking && <p className="mt-2 text-sm text-slate">In a hurry? Type just &quot;37&quot; and sort it later. Money back? Try &quot;+25 venmo&quot;.</p>}
       {error && (
         <p id="quick-add-error" role="alert" className="mt-2 text-sm text-clay">
           {error}
@@ -216,18 +226,22 @@ function QuickAdd({ state, today, update, say }: Props) {
           <p id="quick-add-question" role="status" className="break-words text-sm">
             {moneyIn ? (
               <>
-                Which envelope does <b>+{exactMoney(-asking.amount)}</b> go back in?
+                Which category does <b>+{exactMoney(-asking.amount)}</b> go back in?
+              </>
+            ) : several ? (
+              <>
+                Which category is <b>{name}</b> this time?
               </>
             ) : (
               <>
-                Which envelope is <b>{word ?? exactMoney(asking.amount)}</b>?{word && " I'll remember."}
+                Which category is <b>{name ?? exactMoney(asking.amount)}</b>?{name && " I'll remember."}
               </>
             )}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {state.envelopes.map((envelope) => (
-              <Button key={envelope.id} primary={envelope.id === usual} className="max-w-full truncate rounded-full" onClick={() => log(asking, envelope.id, word)}>
-                {envelope.name}
+            {inOrder(loggable(state), usual ? [usual, ...before] : before).map((category) => (
+              <Button key={category.id} primary={category.id === usual} className="max-w-full truncate rounded-full" onClick={() => log(asking, category.id, several ? null : name)}>
+                {category.name}
               </Button>
             ))}
             {moneyIn && (
@@ -239,6 +253,52 @@ function QuickAdd({ state, today, update, say }: Props) {
         </div>
       )}
     </Card>
+  );
+}
+
+/** The given ones first, then the rest as they were. */
+function inOrder(categories: Category[], first: string[]): Category[] {
+  const place = (c: Category) => (first.includes(c.id) ? first.indexOf(c.id) : first.length);
+  return [...categories].sort((a, b) => place(a) - place(b));
+}
+
+/** Purchases typed as just an amount. One tap puts each in its category. */
+export function ToSort({ state, today, update, say }: Props) {
+  const items = toSort(state);
+  if (items.length === 0) return null;
+  return (
+    <>
+      <Heading>To sort ({items.length})</Heading>
+      <p className="mb-2 text-sm text-slate">Already counted as spent. Until sorted, they&apos;re under Other.</p>
+      <Card className="py-1">
+        <ul className="divide-y divide-line">
+          {items.map((item) => {
+            const label = `${exactMoney(item.amount)} on ${shortDay(item.date)}`;
+            return (
+              <li key={item.id} className="py-3">
+                <p>
+                  <b>{exactMoney(item.amount)}</b> <span className="text-sm text-slate">{item.date === today ? "Today" : shortDay(item.date)}</span>
+                </p>
+                <div role="group" aria-label={`Category for ${label}`} className="mt-2 flex flex-wrap gap-2">
+                  {loggable(state).map((category) => (
+                    <Button
+                      key={category.id}
+                      className="max-w-full truncate rounded-full"
+                      onClick={() => {
+                        update((s, day) => sortItem(s, item.id, category.id, day));
+                        say(loggedText(item, category.name, today));
+                      }}
+                    >
+                      {category.name}
+                    </Button>
+                  ))}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
+    </>
   );
 }
 
@@ -255,27 +315,25 @@ function BackupReminder({ state, today, update, say }: Props) {
   );
 }
 
-function Envelopes({ state, today }: Props) {
+function Categories({ state, today }: Props) {
   return (
     <Card className="py-1">
       <ul className="divide-y divide-line">
-        {envelopeUse(state, today).map(({ envelope, used, over }) => (
-          <li key={envelope.id} className="py-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="min-w-0 break-words font-medium">{envelope.name}</span>
-              <span className="shrink-0 text-sm text-slate">
-                {exactMoney(used)} of {exactMoney(envelope.limit)} /{envelope.per}
-              </span>
-            </div>
-            <div aria-hidden className="mt-1.5 h-2 overflow-hidden rounded-full bg-line">
-              <div
-                className={cn("h-full rounded-full", over > 0 ? "bg-clay" : "bg-moss")}
-                style={{ width: `${over > 0 ? 100 : envelope.limit > 0 ? Math.max(0, used / envelope.limit) * 100 : 0}%` }}
-              />
-            </div>
-            {over > 0 && <p className="mt-1 text-sm text-clay">{exactMoney(over)} over</p>}
-          </li>
-        ))}
+        {categoryUse(state, today).map(({ category, used, over }) => {
+          const saving = category.type === "saving";
+          return (
+            <li key={category.id} className="py-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 break-words font-medium">{category.name}</span>
+                <span className="shrink-0 text-sm text-slate">
+                  {exactMoney(used)} {saving && "saved "}of {exactMoney(category.amount)} /{PER_TEXT[category.per]}
+                </span>
+              </div>
+              <Meter used={used} of={category.amount} over={!saving && over > 0} />
+              {over > 0 && !saving && <p className="mt-1 text-sm text-clay">{exactMoney(over)} over</p>}
+            </li>
+          );
+        })}
       </ul>
     </Card>
   );
@@ -320,7 +378,7 @@ function BankMatch({ state, today, update, say }: Props) {
       {state.lastMatch && <p className="mt-2 text-sm text-slate">Last matched {state.lastMatch === today ? "today" : shortDay(state.lastMatch)}.</p>}
       {pace !== null && (
         <p className="mt-2 text-sm text-slate">
-          Your pace: {money(pace)} a week, with {money(envelopesPerWeek(state))} in envelopes.
+          Your pace: {money(pace)} a week, with {money(budgetPerWeek(state))} in your budget.
         </p>
       )}
     </Card>
@@ -329,12 +387,21 @@ function BankMatch({ state, today, update, say }: Props) {
 
 function Recent({ state, today, update, say }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
-  const items = recentItems(state, RECENT);
+  const [shown, setShown] = useState(RECENT);
+  const items = recentItems(state, shown);
   if (items.length === 0) return <Card className="text-sm text-slate">Nothing yet. Try &quot;coffee 5&quot; above.</Card>;
-  const envelopeName = (id: string) => state.envelopes.find((e) => e.id === id)?.name ?? "Other";
+  const categoryOf = (item: LogItem) => state.categories.find((c) => c.id === item.category);
+  const label = (item: LogItem) => {
+    if (item.unsorted) return "To sort";
+    if (item.kind === "planned") return "Planned";
+    if (item.kind === "income") return "Extra money";
+    const category = categoryOf(item);
+    if (item.kind === "bill") return category?.type === "saving" ? "Saved automatically" : "Paid automatically";
+    return category?.name ?? "Other";
+  };
   return (
     <>
-      <p className="mb-2 text-sm text-slate">Tap one to change it.</p>
+      <p className="mb-2 text-sm text-slate">Tap one to change it, like a bill that wasn&apos;t what you expected.</p>
       <Card className="py-1">
         <ul className="divide-y divide-line">
           {items.map((item) => (
@@ -350,7 +417,7 @@ function Recent({ state, today, update, say }: Props) {
                   <span className="min-w-0 flex-1">
                     <span className="block break-words">{item.text}</span>
                     <span className="block text-sm text-slate">
-                      {item.kind === "planned" ? "Planned" : item.kind === "income" ? "Extra money" : envelopeName(item.envelope)} · {shortDay(item.date)}
+                      {label(item)} · {shortDay(item.date)}
                     </span>
                   </span>
                   <span className="tabular-nums">{item.amount < 0 ? `+${exactMoney(-item.amount)}` : exactMoney(item.amount)}</span>
@@ -367,6 +434,11 @@ function Recent({ state, today, update, say }: Props) {
             </li>
           ))}
         </ul>
+        {state.log.length > shown && (
+          <button type="button" onClick={() => setShown(shown + RECENT)} className="h-11 w-full border-t border-line text-sm text-moss underline underline-offset-2">
+            Show more
+          </button>
+        )}
       </Card>
     </>
   );
@@ -375,7 +447,7 @@ function Recent({ state, today, update, say }: Props) {
 export function EditItem({ item, state, today, update, say, close }: Props & { item: LogItem; close: () => void }) {
   const [amount, setAmount] = useState(String(Math.abs(item.amount)));
   const [date, setDate] = useState(item.date);
-  const [envelope, setEnvelope] = useState(item.envelope);
+  const [category, setCategory] = useState(item.category);
   const [tried, setTried] = useState(false);
   const value = parseMoney(amount);
   const first = earlier(item.date, addDays(today, -OLDEST_DAYS));
@@ -384,9 +456,9 @@ export function EditItem({ item, state, today, update, say, close }: Props & { i
   const save = (event: React.FormEvent) => {
     event.preventDefault();
     if (!value || wrongDate) return setTried(true);
-    update((s, day) => editLogItem(s, item.id, { amount: item.amount < 0 ? -value : value, date, envelope }, day));
-    const learns = envelope !== item.envelope && item.kind !== "match" && item.amount > 0;
-    say(learns ? "Saved. I'll remember that envelope." : "Saved.");
+    update((s, day) => editLogItem(s, item.id, { amount: item.amount < 0 ? -value : value, date, category }, day));
+    const learns = category !== item.category && item.kind !== "match" && item.amount > 0 && nameToLearn(state, item.text);
+    say(learns ? "Saved. I'll remember that category." : "Saved.");
     close();
   };
 
@@ -394,9 +466,9 @@ export function EditItem({ item, state, today, update, say, close }: Props & { i
     <form onSubmit={save} noValidate aria-label={`Edit ${item.text}`} className="grid grid-cols-2 gap-3 pb-3 pt-1">
       <TextField label="Amount" inputMode="decimal" maxLength={14} value={amount} error={tried && !value ? AMOUNT_ERROR : null} onChange={setAmount} />
       <TextField label="Date" type="date" min={first} max={today} value={date} error={tried ? wrongDate : null} onChange={setDate} />
-      {isEveryday(item) && (
+      {canMove(item) && (
         <div className="col-span-2">
-          <SelectField label="Envelope" value={envelope} options={Object.fromEntries(state.envelopes.map((e) => [e.id, e.name]))} onChange={setEnvelope} />
+          <SelectField label="Category" value={category} options={Object.fromEntries(state.categories.filter((c) => c.id === item.category || loggable(state).includes(c)).map((c) => [c.id, c.name]))} onChange={setCategory} />
         </div>
       )}
       <Button primary type="submit">

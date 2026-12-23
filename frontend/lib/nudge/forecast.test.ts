@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { bought, stateWith, WED } from "./fixtures";
-import { actualPerWeek, envelopesPerWeek, forecast, usualPerWeek } from "./forecast";
+import { actualPerWeek, budgetPerWeek, forecast, usualPerWeek } from "./forecast";
 
 describe("usual spending", () => {
-  it("uses envelopes alone until there are two weeks of history", () => {
+  it("uses categories alone until there are two weeks of history", () => {
     const state = stateWith({ log: [bought("2027-01-01", "coffee", 5)] });
-    expect(envelopesPerWeek(state)).toBe(153.85); // 60 + 35 + 25 + 20, and 60 a month
+    expect(budgetPerWeek(state)).toBe(153.85); // 60 + 35 + 25 + 20, and 60 a month
     expect(actualPerWeek(state, WED)).toBeNull();
     expect(usualPerWeek(state, WED)).toBe(153.85);
   });

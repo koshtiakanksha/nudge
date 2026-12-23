@@ -1,0 +1,34 @@
+/** What kind of category something is, and what it comes to over a week or a month. */
+import { add } from "./money";
+import type { Category, LogItem, NudgeState, Per } from "./state";
+
+/** Still in use. Removed ones are only kept for History. */
+export const activeCategories = (state: NudgeState) => state.categories.filter((c) => !c.removed);
+
+/** Has a due date, so it pays itself. */
+export const isAutomatic = (category: Category) => category.next !== undefined;
+
+/** Where typed purchases can go. */
+export const loggable = (state: NudgeState) => activeCategories(state).filter((c) => !isAutomatic(c));
+
+/** Everyday spending, which "Left to spend" is made of. */
+export const isBudget = (category: Category) => category.type === "spending" && !category.removed && !isAutomatic(category);
+
+/** These come out of the plan, so changing one changes what's safe to spend. */
+export const affectsPlan = (category: Category) => category.type === "saving" || isAutomatic(category);
+
+const PER_YEAR: Record<Per, number> = { week: 52, biweekly: 26, month: 12 };
+export const perWeek = (category: Category) => (category.per === "week" ? category.amount : (category.amount * PER_YEAR[category.per]) / 52);
+export const perMonth = (category: Category) => (category.per === "month" ? category.amount : add((category.amount * PER_YEAR[category.per]) / 12));
+
+/** What a logged item counts as once it's in this category. */
+export function kindIn(category: Category | undefined, kind: LogItem["kind"]): LogItem["kind"] {
+  if (kind === "bill" || kind === "planned" || kind === "income") return kind;
+  if (category?.type === "saving") return "saving";
+  return kind === "saving" ? undefined : kind;
+}
+
+export function withKind(item: LogItem, kind: LogItem["kind"]): LogItem {
+  const { kind: _old, ...rest } = item;
+  return kind ? { ...rest, kind } : rest;
+}

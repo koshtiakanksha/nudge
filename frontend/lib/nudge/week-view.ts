@@ -1,6 +1,6 @@
 /** Wording for the This week tab. The maths lives in week.ts. */
 import { dayName, earlier, daysBetween, mondayOf, shortDay, sundayOf } from "./dates";
-import { envelopesPerWeek } from "./forecast";
+import { budgetPerWeek } from "./forecast";
 import { add, exactMoney, money } from "./money";
 import type { LogItem, NudgeState } from "./state";
 import { spentBetween, type ThisWeek } from "./week";
@@ -11,20 +11,20 @@ export interface Hero {
   note: string;
   /** How the safe maximum compares. */
   safe: string;
-  /** Over the envelopes, or the envelopes are more than is safe. */
+  /** Over the budget, or the budget is more than is safe. */
   warn: boolean;
 }
 
-/** What's left in the envelopes this week. Monthly ones count for a week's share. */
-export function envelopeWeek(state: NudgeState, today: string): { budget: number; spent: number; left: number } {
-  const budget = add(envelopesPerWeek(state));
+/** What's left of the week's budget. Monthly categories count for a week's share. */
+export function budgetWeek(state: NudgeState, today: string): { budget: number; spent: number; left: number } {
+  const budget = add(budgetPerWeek(state));
   const spent = spentBetween(state, mondayOf(today), today);
   return { budget, spent, left: add(budget, -spent) };
 }
 
-/** The envelope budget leads. The most that's safe to spend goes under it. */
+/** The week's budget leads. The most that's safe to spend goes under it. */
 export function hero(state: NudgeState, week: ThisWeek, today: string): Hero {
-  const { budget, spent, left } = envelopeWeek(state, today);
+  const { budget, spent, left } = budgetWeek(state, today);
   // Round the cautious way: money left goes down, overspending goes up.
   const mine = Math.floor(left);
   const most = Math.max(0, Math.floor(week.left));
@@ -35,9 +35,9 @@ export function hero(state: NudgeState, week: ThisWeek, today: string): Hero {
   else if (over) safe = `You could spend ${money(most)} more and still ${keep}.`;
   else if (most < mine) safe = `That's more than your plan allows. Spend ${money(most)} at most to ${keep}.`;
   return {
-    label: over ? "Over your envelopes by" : "Left to spend this week",
+    label: over ? "Over your budget by" : "Left to spend this week",
     amount: money(over ? Math.ceil(-left) : mine),
-    note: `of ${money(Math.floor(budget))} in envelopes · ${spent < 0 ? `${exactMoney(-spent)} put back` : `${exactMoney(spent)} spent`}`,
+    note: `of ${money(Math.floor(budget))} budget · ${spent < 0 ? `${exactMoney(-spent)} put back` : `${exactMoney(spent)} spent`}`,
     safe,
     warn: over || most < mine || most === 0,
   };
@@ -63,7 +63,7 @@ export function reasonFor(week: ThisWeek, end: string): Reason | null {
   const rows = [{ label: "Your money, before this week's spending", amount: exactMoney(r.opening) }];
   if (r.moneyIn > 0) rows.push({ label: `Coming in by ${by}`, amount: `+${exactMoney(r.moneyIn)}` });
   if (r.moneyOut > 0) {
-    rows.push({ label: `Bills and plans by ${by}${r.biggestBill ? ` (biggest: ${r.biggestBill})` : ""}`, amount: `−${exactMoney(r.moneyOut)}` });
+    rows.push({ label: `Bills, saving and plans by ${by}${r.biggestBill ? ` (biggest: ${r.biggestBill})` : ""}`, amount: `−${exactMoney(r.moneyOut)}` });
   }
   if (r.cushion > 0) rows.push({ label: "Cushion you keep", amount: `−${exactMoney(r.cushion)}` });
 
@@ -87,6 +87,9 @@ export function matchText(unlogged: number): string {
   return "Spot on. Nothing missing.";
 }
 
+/** "$37 → Groceries", and what a misspelled name was taken for. */
+export const readAs = (known: { name: string; typo: boolean } | null) => (known?.typo ? ` (read as ${known.name})` : "");
+
 /** Newest first. Items from the same day go by when they were added. */
 export function recentItems(state: NudgeState, count: number): LogItem[] {
   return state.log
@@ -96,8 +99,8 @@ export function recentItems(state: NudgeState, count: number): LogItem[] {
     .map(({ item }) => item);
 }
 
-export function loggedText(item: { amount: number; date: string }, envelope: string, today: string): string {
+export function loggedText(item: { amount: number; date: string }, category: string, today: string): string {
   const day = item.date === today ? "" : ` on ${shortDay(item.date)}`;
   const lastWeek = item.date < mondayOf(today) ? ". Not counted in this week" : "";
-  return `${item.amount < 0 ? "+" : ""}${exactMoney(Math.abs(item.amount))} → ${envelope}${day}${lastWeek}`;
+  return `${item.amount < 0 ? "+" : ""}${exactMoney(Math.abs(item.amount))} → ${category}${day}${lastWeek}`;
 }

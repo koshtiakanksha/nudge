@@ -8,19 +8,25 @@ import { exactMoney, money } from "@/lib/nudge/money";
 // Checked for color blindness side by side, and for contrast on the card. Gray is for Other.
 const COLORS = ["#1f8a6d", "#d0602a", "#3a72c4", "#b07d00", "#8d4fc0", "#c94a7c"];
 const OTHER_COLOR = "#8a918c";
+const SAVED_COLOR = "#16231E";
 const colorOf = (index: number, id: string) => (id === "other" ? OTHER_COLOR : COLORS[index]);
 
-/** Twelve bars, split by envelope. Tapping one opens that month. */
+/** Twelve bars of spending, split by category, each with a thin bar beside it for what was saved. Tapping one opens that month. */
 export function YearChart({ view, onOpen }: { view: YearView; onOpen: (month: string) => void }) {
   const [pointed, setPointed] = useState<string | null>(null);
   const month = view.months.find((m) => m.month === pointed);
+  const hasSaving = view.months.some((m) => m.saved > 0);
   const parts = month?.parts.flatMap((amount, i) => (amount > 0 ? [`${view.groups[i].name} ${money(amount)}`] : [])).join(", ");
   const top = view.ticks[view.ticks.length - 1];
+  const legend = view.groups
+    .map((group, i) => ({ ...group, color: colorOf(i, group.id), used: view.months.some((m) => m.parts[i] > 0) }))
+    .filter((group) => group.used)
+    .concat(hasSaving ? [{ id: "saved", name: "Saved", color: SAVED_COLOR, used: true }] : []);
 
   return (
     <figure>
       <p aria-hidden className="min-h-10 text-sm">
-        {month ? `${monthName(month.month)}: ${money(month.total)}${parts ? ` · ${parts}` : ""}` : "Tap a month to open it."}
+        {month ? `${monthName(month.month)}: ${money(month.spent)} spent${hasSaving ? `, ${money(month.saved)} saved` : ""}${parts ? ` · ${parts}` : ""}` : "Tap a month to open it."}
       </p>
       <div className="mt-3 flex">
         <div aria-hidden className="relative h-44 w-11 shrink-0 text-xs text-slate">
@@ -42,7 +48,7 @@ export function YearChart({ view, onOpen }: { view: YearView; onOpen: (month: st
                 <button
                   type="button"
                   disabled={m.future}
-                  aria-label={`${monthName(m.month)}, ${m.source ? exactMoney(m.total) : m.future ? "not here yet" : "nothing added"}`}
+                  aria-label={`${monthName(m.month)}, ${m.source ? `${exactMoney(m.spent)} spent, ${exactMoney(m.saved)} saved` : m.future ? "not here yet" : "nothing added"}`}
                   onClick={() => onOpen(m.month)}
                   onPointerEnter={(e) => e.pointerType === "mouse" && setPointed(m.month)}
                   onPointerLeave={() => setPointed(null)}
@@ -50,18 +56,21 @@ export function YearChart({ view, onOpen }: { view: YearView; onOpen: (month: st
                   onBlur={() => setPointed(null)}
                   className="group block w-full"
                 >
-                  <span className="flex h-44 flex-col-reverse items-center rounded-sm group-enabled:group-hover:bg-moss/5">
-                    {m.parts.map(
-                      (amount, i) =>
-                        amount > 0 && (
-                          <span
-                            key={view.groups[i].id}
-                            // The see-through edge leaves a gap between envelopes.
-                            className="w-3/5 max-w-6 border-t-2 border-transparent bg-clip-padding last:rounded-t-md"
-                            style={{ height: `${(amount / top) * 100}%`, backgroundColor: colorOf(i, view.groups[i].id) }}
-                          />
-                        )
-                    )}
+                  <span className="flex h-44 items-end justify-center gap-0.5 rounded-sm group-enabled:group-hover:bg-moss/5">
+                    <span className="flex h-full w-3/5 max-w-6 flex-col-reverse">
+                      {m.parts.map(
+                        (amount, i) =>
+                          amount > 0 && (
+                            <span
+                              key={view.groups[i].id}
+                              // The see-through edge leaves a gap between categories.
+                              className="border-t-2 border-transparent bg-clip-padding last:rounded-t-md"
+                              style={{ height: `${(amount / top) * 100}%`, minHeight: 4, backgroundColor: colorOf(i, view.groups[i].id) }}
+                            />
+                          )
+                      )}
+                    </span>
+                    {m.saved > 0 && <span className="w-1/5 max-w-2 rounded-t-sm" style={{ height: `${(m.saved / top) * 100}%`, backgroundColor: SAVED_COLOR }} />}
                   </span>
                   <span className={cn("block pb-2 pt-1.5 text-center text-xs", m.source ? "text-ink" : "text-slate")}>{monthName(m.month).charAt(0)}</span>
                 </button>
@@ -71,10 +80,10 @@ export function YearChart({ view, onOpen }: { view: YearView; onOpen: (month: st
         </div>
       </div>
       <figcaption className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate">
-        {view.groups.map((group, i) => (
-          <span key={group.id} className="flex min-w-0 items-center gap-1.5">
-            <span aria-hidden className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: colorOf(i, group.id) }} />
-            <span className="min-w-0 break-words">{group.name}</span>
+        {legend.map(({ id, name, color }) => (
+          <span key={id} className="flex min-w-0 items-center gap-1.5">
+            <span aria-hidden className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: color }} />
+            <span className="min-w-0 break-words">{name}</span>
           </span>
         ))}
       </figcaption>

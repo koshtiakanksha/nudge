@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BarChart3, CalendarDays, LineChart, Settings2 } from "lucide-react";
 import { cn } from "@/lib/format";
+import { toSort } from "@/lib/nudge/actions";
 import { blankState } from "@/lib/nudge/state";
 import { HistoryTab } from "./history-tab";
 import { PlanTab } from "./plan-tab";
@@ -39,6 +40,17 @@ function useTab(): [Tab | null, (tab: Tab) => void] {
   }, []);
   const open = useCallback((next: Tab) => void (window.location.hash = next), []);
   return [tab, open];
+}
+
+/** How many purchases are waiting for a category. */
+export function SortBadge({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <span className="absolute -right-3 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-clay px-1 text-[11px] font-semibold leading-none text-white">
+      <span aria-hidden>{count > 9 ? "9+" : count}</span>
+      <span className="sr-only">{count} to sort.</span>
+    </span>
+  );
 }
 
 export function NudgeApp() {
@@ -101,7 +113,10 @@ export function NudgeApp() {
                 aria-current={tab === id ? "page" : undefined}
                 className={cn("flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs", tab === id ? "font-semibold text-moss" : "text-slate")}
               >
-                <Icon aria-hidden size={20} />
+                <span className="relative">
+                  <Icon aria-hidden size={20} />
+                  {id === "week" && <SortBadge count={toSort(view.state).length} />}
+                </span>
                 {label}
               </a>
             ))}
