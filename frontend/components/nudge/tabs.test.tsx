@@ -7,10 +7,11 @@ import { makeBill, makeRepeating } from "@/lib/nudge/schedule";
 import { Arrived } from "./address";
 import { SortBadge } from "./app";
 import { CategoryForm } from "./categories";
+import { savedNote } from "./figures";
 import { oneTimeNote } from "./one-time";
 import { HistoryTab, Month, PastMonthForm, Year } from "./history-tab";
 import { GoalForm, PlanTab } from "./plan-tab";
-import { IncomeForm, SetupTab, Stores } from "./setup-tab";
+import { IncomeForm, SetupTab, Stores, UsualMonth } from "./setup-tab";
 import { EditItem } from "./item-list";
 import { WeekTab } from "./week-tab";
 
@@ -86,14 +87,14 @@ describe("History", () => {
   it("opens on this month, with a way to add past ones", () => {
     const text = textOf(renderToStaticMarkup(<HistoryTab state={stateWith({ log: [bought(WED, "coffee", 5), bought(WED, "coffee", 6)] })} {...props} />));
     expect(text).toContain("January 2027");
-    expect(text).toContain("In $0 Spent $11 Saved $0 Left over -$11");
+    expect(text).toContain("In $0 Spent $11 Saved so far -$11 More went out than came in.");
     expect(text).toContain("Top repeat purchases Coffee 2 times $11");
     expect(text).toContain("Add a past month");
   });
   it("lets typed months be edited or deleted, but not logged ones", () => {
     const typed = month({ history }, "2026-11");
-    expect(typed).toContain("In – Spent $300 Saved $0 Left over – No income added for this month.");
-    expect(month({ history: [{ ...history[0], income: { pay: 800 } }] }, "2026-11")).toContain("In $800 Spent $300 Saved $0 Left over $500 In Pay $800");
+    expect(typed).toContain("In – Spent $300 Saved – No income added for this month.");
+    expect(month({ history: [{ ...history[0], income: { pay: 800 } }] }, "2026-11")).toContain("In $800 Spent $300 Saved $500 Where it came from Pay $800");
     expect(typed).toContain("Groceries $300 of $260 $40 over");
     expect(typed).toContain("Edit totals Delete");
     expect(month({ log: [bought(WED, "coffee", 5)] }, "2027-01", false)).not.toContain("Delete");
@@ -102,10 +103,10 @@ describe("History", () => {
     const two = [...history, { month: "2026-12", totals: { eat: 100 } }];
     const html = renderToStaticMarkup(<Year state={stateWith({ history: two })} today={WED} year="2026" first="2026-11" move={nothing} onOpen={nothing} />);
     expect(html.match(/<button[^>]*aria-label="\w+ 2026,/g)).toHaveLength(12);
-    expect(html).toContain('aria-label="November 2026, $300 spent, $0 saved"');
+    expect(html).toContain('aria-label="November 2026, $300 spent"');
     expect(html).toContain('aria-label="March 2026, nothing added"');
-    expect(textOf(html)).toContain("2 months have no income added, so Left over leaves them out.");
-    expect(textOf(html)).toContain("Average spent 2 finished months $200 Average saved $0 Most spent November 2026 $300 Least spent December 2026 $100");
+    expect(textOf(html)).toContain("2 months have no income added, so Saved leaves them out.");
+    expect(textOf(html)).toContain("Average spent 2 finished months $200 Average saved – Most spent November 2026 $300 Least spent December 2026 $100");
   });
   it("asks for one total per category, starting from what's known", () => {
     const html = renderToStaticMarkup(<PastMonthForm state={stateWith({ history })} {...props} first="2026-11" onClose={nothing} />);
@@ -182,4 +183,24 @@ it("says what numbers from a test copy would replace", () => {
   const show = (here: NudgeState | null) => textOf(renderToStaticMarkup(<Arrived arrived={arrived} here={here} onUse={nothing} onKeep={nothing} />));
   expect(show(stateWith())).toContain("Coming in: $1,200.50 balance, 1 item logged. This replaces what's here: $3,000 balance, 0 items logged.");
   expect(show(null)).not.toContain("replaces");
+});
+
+describe("what's saved", () => {
+  const usual = (changes: Partial<NudgeState>) => textOf(renderToStaticMarkup(<UsualMonth state={stateWith(changes)} />));
+  const invest = { id: "inv", name: "Investing", amount: 100, per: "month" as const, type: "saving" as const };
+  it("is worked out in Setup from income and categories", () => {
+    const categories = [makeBill("r", "Rent", 500, "month", "2027-02-01"), invest, { id: "other", name: "Other", amount: 12, per: "week" as const, type: "spending" as const }];
+    expect(usual({ categories })).toContain("In $866.67 Spent $552 You could save $314.67 $100 goes into savings, $214.67 stays in your account.");
+    expect(usual({ incomes: [makeRepeating("p", "Pay", 500, "monthly", "2027-01-15")], categories })).toContain("Not enough coming in -$52 More goes out than comes in, even before the $100 for savings.");
+    expect(usual({ incomes: [], categories })).toContain("Add income that repeats to see what you could save.");
+  });
+  it("says where the money went", () => {
+    expect(savedNote({ saved: 520, aside: 150 })).toBe("$150 put into savings, $370 left in your account.");
+    expect(savedNote({ saved: 150, aside: 150 })).toBe("All of it went into savings.");
+    expect(savedNote({ saved: 100, aside: 150 })).toBe("$150 put into savings, $50 more than you had left.");
+    expect(savedNote({ saved: -40, aside: 0 })).toBe("More went out than came in.");
+    expect(savedNote({ saved: -40, aside: 25 })).toBe("More went out than came in, even before the $25 put into savings.");
+    expect(savedNote({ saved: 500, aside: 0 })).toBeNull();
+    expect(savedNote({ saved: null, aside: 150 })).toBe("$150 put into savings.");
+  });
 });

@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/format";
-import { addMonths, deletePastMonth, firstMonth, monthName, monthOf, monthsToAdd, monthSpending, monthView, savePastMonth, yearView, type CategoryMonth, type MonthSpending } from "@/lib/nudge/history";
+import { addMonths, deletePastMonth, firstMonth, monthName, monthOf, monthsToAdd, monthSpending, monthView, savePastMonth, yearView, type CategoryMonth } from "@/lib/nudge/history";
 import { exactMoney, money } from "@/lib/nudge/money";
 import { OTHER, type NudgeState } from "@/lib/nudge/state";
 import { parseMoney } from "@/lib/student-plan";
+import { Figures } from "./figures";
 import { ItemList } from "./item-list";
 import { AMOUNT_ERROR, Button, Card, Heading, Meter, SelectField, TextField } from "./ui";
 import type { Say, Update } from "./use-nudge";
@@ -117,7 +118,7 @@ export function Year({ state, today, year, first, move, onOpen }: YearProps) {
         <Figures {...view.totals} />
         {view.totals.withoutIncome > 0 && (
           <p className="mt-2 text-sm text-slate">
-            {view.totals.withoutIncome} {view.totals.withoutIncome === 1 ? "month has" : "months have"} no income added, so Left over leaves {view.totals.withoutIncome === 1 ? "it" : "them"} out.
+            {view.totals.withoutIncome} {view.totals.withoutIncome === 1 ? "month has" : "months have"} no income added, so Saved leaves {view.totals.withoutIncome === 1 ? "it" : "them"} out.
           </p>
         )}
       </Card>
@@ -135,7 +136,7 @@ export function Year({ state, today, year, first, move, onOpen }: YearProps) {
             </div>
             <div className={row}>
               <dt>Average saved</dt>
-              <dd className="font-semibold tabular-nums">{money(stats.averageSaved)}</dd>
+              <dd className="font-semibold tabular-nums">{stats.averageSaved === null ? "–" : money(stats.averageSaved)}</dd>
             </div>
             <div className={row}>
               <dt>
@@ -201,19 +202,19 @@ export function Month({ state, month, current, onType, onDelete }: MonthProps) {
   return (
     <>
       <Card>
-        <Figures {...view} />
+        <Figures {...view} savedLabel={current ? "Saved so far" : undefined} />
         {view.earned === null && <p className="mt-2 text-sm text-slate">No income added for this month. Tap Edit totals to add it.</p>}
         {view.income.length > 0 && (
-          <Section title="In">
+          <Section title="Where it came from">
             <Amounts rows={view.income} />
           </Section>
         )}
-        <Section title="Spent">
+        <Section title="Where it went">
           <Rows rows={view.spending} />
           {view.goals > 0 && <Amounts rows={[{ id: "goals", name: "Goals", amount: view.goals }]} />}
         </Section>
         {view.saving.length > 0 && (
-          <Section title="Saved">
+          <Section title="Put into savings">
             <Rows rows={view.saving} saving />
           </Section>
         )}
@@ -251,23 +252,6 @@ export function Month({ state, month, current, onType, onDelete }: MonthProps) {
         )
       )}
     </>
-  );
-}
-
-/** The four numbers for a month or a year. */
-function Figures({ earned, spent, saved, left }: Pick<MonthSpending, "earned" | "spent" | "saved" | "left">) {
-  const figures = [["In", earned], ["Spent", spent], ["Saved", saved], ["Left over", left]] as const;
-  return (
-    <dl className="grid grid-cols-2 gap-3">
-      {figures.map(([label, amount]) => (
-        <div key={label} className="min-w-0">
-          <dt className="text-sm text-slate">{label}</dt>
-          <dd className={cn("break-words font-display text-2xl font-semibold leading-tight", amount !== null && amount < 0 && "text-clay", amount === null && "text-slate")}>
-            {amount === null ? "–" : exactMoney(amount)}
-          </dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 
