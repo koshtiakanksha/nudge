@@ -9,7 +9,7 @@ import { makeBill } from "@/lib/nudge/schedule";
 import { newId, OTHER, type Category, type NudgeState, type Per } from "@/lib/nudge/state";
 import { parseMoney } from "@/lib/student-plan";
 import { firstDay, inRange, lastDay, oneTimeAdded, oneTimeNote } from "./one-time";
-import { AMOUNT_ERROR, Button, Card, PER_TEXT, SelectField, TextField } from "./ui";
+import { AMOUNT_ERROR, Button, Card, PER_TEXT, SelectField, TextField, TYPES } from "./ui";
 import type { Say, Update } from "./use-nudge";
 
 const NEW = "new";
@@ -21,15 +21,23 @@ interface Props {
   say: Say;
 }
 
-/** One list for everything money goes to. Tap one to change it. */
-export function Categories({ state, today, update, say }: Props) {
+const TEXT: Record<Category["type"], { empty: string; add: string; example: string }> = {
+  saving: { empty: "None yet. Add one to set money aside, like an emergency fund.", add: "Add savings", example: "Emergency fund" },
+  investing: { empty: "None yet. Add what you invest, like an index fund.", add: "Add an investment", example: "Index fund" },
+  spending: { empty: "None yet.", add: "Add spending", example: "Electricity" },
+};
+
+/** One section's list. Tap one to change it. */
+export function Categories({ state, today, update, say, type }: Props & { type: Category["type"] }) {
+  const items = activeCategories(state).filter((c) => c.type === type);
   const [open, setOpen] = useState<string | null>(null);
-  const form = (category: Category | null) => <CategoryForm category={category} today={today} end={state.end} update={update} say={say} close={() => setOpen(null)} />;
+  const form = (category: Category | null) => <CategoryForm category={category} section={type} today={today} end={state.end} update={update} say={say} close={() => setOpen(null)} />;
   return (
     <>
-      <Card className="py-1">
+      {items.length === 0 && <Card className="text-sm text-slate">{TEXT[type].empty}</Card>}
+      <Card className={items.length === 0 ? "hidden" : "py-1"}>
         <ul className="divide-y divide-line">
-          {activeCategories(state).map((category) => (
+          {items.map((category) => (
             <li key={category.id}>
               <button
                 type="button"
@@ -52,12 +60,12 @@ export function Categories({ state, today, update, say }: Props) {
       </Card>
       {open === NEW ? (
         <Card className="mt-3 pb-1">
-          <h3 className="mb-2 font-medium">Add a category</h3>
+          <h3 className="mb-2 font-medium">{TEXT[type].add}</h3>
           {form(null)}
         </Card>
       ) : (
         <Button className="mt-3 w-full" onClick={() => setOpen(NEW)}>
-          Add a category
+          {TEXT[type].add}
         </Button>
       )}
     </>
@@ -65,15 +73,15 @@ export function Categories({ state, today, update, say }: Props) {
 }
 
 function describe({ type, next }: Category): string {
-  if (!next) return type === "saving" ? "Saving" : "Spending";
-  return type === "saving" ? `Saves itself ${shortDay(next)}` : `Pays itself ${shortDay(next)}`;
+  if (!next) return type === "spending" ? "You log it" : "You add it";
+  return `${{ saving: "Saves", investing: "Invests", spending: "Pays" }[type]} itself ${shortDay(next)}`;
 }
 
-export function CategoryForm({ category, today, end, update, say, close }: Omit<Props, "state"> & { end: string; category: Category | null; close: () => void }) {
+export function CategoryForm({ category, section = "spending", today, end, update, say, close }: Omit<Props, "state"> & { end: string; category: Category | null; section?: Category["type"]; close: () => void }) {
   const [name, setName] = useState(category?.name ?? "");
   const [amountText, setAmountText] = useState(category ? String(category.amount) : "");
   const [per, setPer] = useState<Per>(category?.per ?? "month");
-  const [type, setType] = useState<Category["type"]>(category?.type ?? "spending");
+  const [type, setType] = useState<Category["type"]>(category?.type ?? section);
   const [next, setNext] = useState(category?.next ?? "");
   const [tried, setTried] = useState(false);
   const amount = parseMoney(amountText);
@@ -101,7 +109,7 @@ export function CategoryForm({ category, today, end, update, say, close }: Omit<
 
   return (
     <form onSubmit={save} noValidate aria-label={category ? `Edit ${category.name}` : "New category"} className="grid grid-cols-2 gap-3 pb-3">
-      <TextField label="Name" placeholder="Electricity" value={name} error={tried && !name.trim() ? "Add a name." : null} onChange={setName} />
+      <TextField label="Name" placeholder={TEXT[type].example} value={name} error={tried && !name.trim() ? "Add a name." : null} onChange={setName} />
       <TextField label="Amount" inputMode="decimal" maxLength={14} placeholder="0" value={amountText} error={tried && (amount === null || (once && !amount)) ? AMOUNT_ERROR : null} onChange={setAmountText} />
       <div>
         <SelectField
@@ -114,14 +122,14 @@ export function CategoryForm({ category, today, end, update, say, close }: Omit<
       </div>
       {!isOther && (
         <>
-          <SelectField label="Type" value={type} options={{ spending: "Spending", saving: "Saving" }} onChange={setType} />
+          <SelectField label="Section" value={type} options={Object.fromEntries(TYPES.map((t) => [t.type, t.title])) as Record<Category["type"], string>} onChange={setType} />
           <div className="col-span-2">
             <TextField label={once ? "Date" : "Due date (optional)"} type="date" min={firstDay(today, pastAllowed)} max={lastDay(today)} value={next} error={tried ? wrongDate : null} onChange={setNext} />
             <p className="mt-1 text-sm text-slate">
               {once ? oneTimeNote(next, today, end) : next
                 ? "It pays itself on this day. If the amount varies, put an estimate and fix it after, under Recent on This week."
-                : type === "saving"
-                  ? "Without one, add it yourself when you save, like a purchase."
+                : type !== "spending"
+                  ? "Without one, add it yourself each time, like a purchase."
                   : "Leave empty for everyday spending like groceries."}
             </p>
           </div>

@@ -34,9 +34,11 @@ const v3 = {
   log, history: v1.history,
 };
 
+const v4 = { format: 4, ...v3 };
+
 const browser = (saved: Record<string, string>) => ({ saved, getItem: (key: string) => saved[key] ?? null, setItem: (key: string, value: string) => void (saved[key] = value) });
 
-describe.each([["nudge.app.v1", 1, v1], ["nudge.app.v2", 2, v2], ["nudge.app.v3", 3, v3]] as const)("%s", (key, version, sample) => {
+describe.each([["nudge.app.v1", 1, v1], ["nudge.app.v2", 2, v2], ["nudge.app.v3", 3, v3], ["nudge.app.v3", 4, v4]] as const)("%s, format %i", (key, version, sample) => {
   it("keeps everything when opened, and after saving again", () => {
     const store = browser({ [key]: JSON.stringify(sample) });
     const loaded = loadState(store);
@@ -57,12 +59,25 @@ describe.each([["nudge.app.v1", 1, v1], ["nudge.app.v2", 2, v2], ["nudge.app.v3"
   });
 });
 
+describe("investments", () => {
+  const names = ["Investing", "Roth IRA", "S&P index fund", "Emergency fund", "Miracle fund"];
+  const aside = names.map((name, i) => ({ id: `s${i}`, name, amount: 50, per: "month", type: "saving" }));
+  const types = (sample: object) => {
+    const loaded = loadState(browser({ [STORAGE_KEY]: JSON.stringify({ ...sample, categories: [...aside, { ...categories[1], name: "Investment books" }, categories[2]] }) }));
+    return loaded.status === "ok" ? loaded.state.categories.map((c) => c.type) : [];
+  };
+  it("move out of savings by name, once, and never out of spending", () => {
+    expect(types(v3)).toEqual(["investing", "investing", "investing", "saving", "saving", "spending", "spending"]);
+    expect(types(v4)).toEqual(["saving", "saving", "saving", "saving", "saving", "spending", "spending"]); // the user's own choice by now
+  });
+});
+
 it("always saves in the same place, so no version hides another's numbers", () => {
   expect(STORAGE_KEY).toBe("nudge.app.v3");
   expect(OLD_KEYS).toEqual(["nudge.app.v2", "nudge.app.v1"]);
 });
 
 it("doesn't open, or damage, numbers saved by a newer version", () => {
-  expect(loadState(browser({ [STORAGE_KEY]: JSON.stringify({ format: 4, ...v3 }) }))).toEqual({ status: "newer" });
+  expect(loadState(browser({ [STORAGE_KEY]: JSON.stringify({ format: 99, ...v3 }) }))).toEqual({ status: "newer" });
   expect(loadState(browser({ [STORAGE_KEY]: "null" }))).toEqual({ status: "unreadable" });
 });

@@ -9,23 +9,28 @@ import { exactMoney, money } from "@/lib/nudge/money";
 const COLORS = ["#1f8a6d", "#d0602a", "#3a72c4", "#b07d00", "#8d4fc0", "#c94a7c"];
 const OTHER_COLOR = "#8a918c";
 const SAVED_COLOR = "#16231E";
+// Striped, so it's told apart from savings without another color.
+const INVESTED = `repeating-linear-gradient(0deg, ${SAVED_COLOR} 0 2px, transparent 2px 4px)`;
 const colorOf = (index: number, id: string) => (id === "other" ? OTHER_COLOR : COLORS[index]);
 
-function summary({ earned, spent, saved }: YearMonth, show: (amount: number) => string): string {
-  return earned === null || saved === null ? `${show(spent)} spent` : `${show(earned)} in, ${show(spent)} spent, ${show(saved)} saved`;
+function summary({ earned, spent, invested, saved }: YearMonth, show: (amount: number) => string): string {
+  const out = `${invested > 0 ? `${show(invested)} invested, ` : ""}${show(spent)} spent`;
+  return earned === null || saved === null ? out : `${show(earned)} in, ${show(saved)} saved, ${out}`;
 }
 
-/** Twelve bars of spending, split by category, each with a thin bar beside it for what was saved. Tapping one opens that month. */
+/** Twelve bars of spending, split by category, each with a thin bar beside it for savings and investments. Tapping one opens that month. */
 export function YearChart({ view, onOpen }: { view: YearView; onOpen: (month: string) => void }) {
   const [pointed, setPointed] = useState<string | null>(null);
   const month = view.months.find((m) => m.month === pointed);
+  const hasInvesting = view.months.some((m) => m.invested > 0);
   const hasSaving = view.months.some((m) => (m.saved ?? 0) > 0);
   const parts = month?.parts.flatMap((amount, i) => (amount > 0 ? [`${view.groups[i].name} ${money(amount)}`] : [])).join(", ");
   const top = view.ticks[view.ticks.length - 1];
   const legend = view.groups
     .map((group, i) => ({ ...group, color: colorOf(i, group.id), used: view.months.some((m) => m.parts[i] > 0) }))
     .filter((group) => group.used)
-    .concat(hasSaving ? [{ id: "saved", name: "Saved", color: SAVED_COLOR, used: true }] : []);
+    .concat(hasSaving ? [{ id: "saved", name: "Savings", color: SAVED_COLOR, used: true }] : [])
+    .concat(hasInvesting ? [{ id: "invested", name: "Investments", color: INVESTED, used: true }] : []);
 
   return (
     <figure>
@@ -74,7 +79,12 @@ export function YearChart({ view, onOpen }: { view: YearView; onOpen: (month: st
                           )
                       )}
                     </span>
-                    {m.saved !== null && m.saved > 0 && <span className="w-1/5 max-w-2 rounded-t-sm" style={{ height: `${(m.saved / top) * 100}%`, backgroundColor: SAVED_COLOR }} />}
+                    {((m.saved ?? 0) > 0 || m.invested > 0) && (
+                      <span className="flex h-full w-1/5 max-w-2 flex-col-reverse gap-px">
+                        <span style={{ height: `${(Math.max(0, m.saved ?? 0) / top) * 100}%`, background: SAVED_COLOR }} />
+                        <span style={{ height: `${(Math.max(0, m.invested) / top) * 100}%`, background: INVESTED }} />
+                      </span>
+                    )}
                   </span>
                   <span className={cn("block pb-2 pt-1.5 text-center text-xs", m.source ? "text-ink" : "text-slate")}>{monthName(m.month).charAt(0)}</span>
                 </button>
@@ -86,7 +96,7 @@ export function YearChart({ view, onOpen }: { view: YearView; onOpen: (month: st
       <figcaption className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate">
         {legend.map(({ id, name, color }) => (
           <span key={id} className="flex min-w-0 items-center gap-1.5">
-            <span aria-hidden className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: color }} />
+            <span aria-hidden className="h-3 w-3 shrink-0 rounded-sm" style={{ background: color }} />
             <span className="min-w-0 break-words">{name}</span>
           </span>
         ))}

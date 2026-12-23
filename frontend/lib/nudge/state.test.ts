@@ -126,7 +126,7 @@ describe("backup file", () => {
   });
   it("refuses other files and other versions", () => {
     for (const text of ["hello", "[]", "null", '{"app":"else"}']) expect(importBackup(text)).toEqual({ error: "That isn't a Nudge backup file." });
-    expect(importBackup('{"app":"nudge","version":4}')).toEqual({ error: "That backup was made by a different version of Nudge." });
+    expect(importBackup('{"app":"nudge","version":99}')).toEqual({ error: "That backup was made by a different version of Nudge." });
   });
   it.each([
     ["a bad date", { end: "2027-02-31" }], ["a far-off date", { end: "9999-12-31" }], ["a past month that isn't one", { history: [{ month: "2026-13", totals: {} }] }], ["a negative past total", { history: [{ month: "2026-11", totals: { eat: -1 } }] }], ["a negative card balance", { cardOwed: -5 }], ["a negative bill", { categories: [{ ...full.categories[0], amount: -5 }] }],

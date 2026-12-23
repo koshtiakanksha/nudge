@@ -63,6 +63,10 @@ describe("upcoming", () => {
     it("or each week", () => {
       expect(list(save("week", { end: "2027-01-17" }))).toEqual([["2027-01-10", -100, "saving"], ["2027-01-17", -100, "saving"]]);
     });
+    it("treats investments the same way", () => {
+      const invest = stateWith({ incomes: [], bills: [{ id: "etf", name: "Index fund", amount: 100, per: "month", type: "investing" }], end: "2027-02-28" });
+      expect(list(invest)).toEqual(list(save("month")).map(([date, amount, kind]) => [date, amount, kind]));
+    });
     it("only sets aside what hasn't been saved yet", () => {
       expect(list(save("month", { log: [bought(WED, "etf", 60, "inv", "saving")] }))[0]).toEqual(["2027-01-31", -40, "saving"]);
       expect(list(save("month", { log: [bought(WED, "etf", 160, "inv", "saving")] }))).toEqual([["2027-02-28", -100, "saving"]]);
