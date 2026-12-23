@@ -1,6 +1,6 @@
 /** What kind of category something is, and what it comes to over a week or a month. */
 import { add } from "./money";
-import type { Category, LogItem, NudgeState, Per } from "./state";
+import type { Category, Frequency, LogItem, NudgeState, Per } from "./state";
 
 /** Still in use. Removed ones are only kept for History. */
 export const activeCategories = (state: NudgeState) => state.categories.filter((c) => !c.removed);
@@ -24,6 +24,18 @@ const PER_YEAR: Record<Per, number> = { week: 52, biweekly: 26, month: 12, once:
 export const perWeek = (category: Category) => (category.per === "week" ? category.amount : (category.amount * PER_YEAR[category.per]) / 52);
 /** For something that happens once, all of it. */
 export const perMonth = (category: Category) => (category.per === "month" || category.per === "once" ? category.amount : add((category.amount * PER_YEAR[category.per]) / 12));
+
+const INCOME_PER_YEAR: Record<Frequency, number> = { weekly: 52, biweekly: 26, monthly: 12, once: 0 };
+
+/** A usual month: everything that repeats, without one-time items or goals. */
+export function usualMonth(state: NudgeState): { earned: number; spent: number; saved: number; aside: number } {
+  const repeating = activeCategories(state).filter((c) => c.per !== "once");
+  // A year's worth first, so the only rounding is at the end.
+  const total = (type: Category["type"]) => add(repeating.filter((c) => c.type === type).reduce((sum, c) => sum + c.amount * PER_YEAR[c.per], 0) / 12);
+  const earned = add(activeIncomes(state).reduce((sum, i) => sum + i.amount * INCOME_PER_YEAR[i.frequency], 0) / 12);
+  const spent = total("spending");
+  return { earned, spent, saved: add(earned, -spent), aside: total("saving") };
+}
 
 /** What a logged item counts as once it's in this category. */
 export function kindIn(category: Category | undefined, kind: LogItem["kind"]): LogItem["kind"] {

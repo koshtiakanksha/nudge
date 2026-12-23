@@ -17,7 +17,7 @@ and how far you could safely go. No account, no bank login, no uploads.
   later.
 - **Plan:** where your money is heading, how sure that is, your tightest
   day, goals, and what's coming week by week.
-- **History:** what came in, was spent, was saved and was left over, for a
+- **History:** what came in, was spent and was saved, for a
   month or a whole year, with your repeat purchases. You can type in totals for months from before
   Nudge. They're only for looking back and never change your balance.
 - **Setup:** balance, credit card owed (optional), cushion, money coming in,

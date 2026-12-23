@@ -11,16 +11,15 @@ const OTHER_COLOR = "#8a918c";
 const SAVED_COLOR = "#16231E";
 const colorOf = (index: number, id: string) => (id === "other" ? OTHER_COLOR : COLORS[index]);
 
-function summary({ earned, spent, saved, left }: YearMonth, show: (amount: number) => string): string {
-  const both = `${show(spent)} spent, ${show(saved)} saved`;
-  return earned === null || left === null ? both : `${show(earned)} in, ${both}, ${show(left)} left over`;
+function summary({ earned, spent, saved }: YearMonth, show: (amount: number) => string): string {
+  return earned === null || saved === null ? `${show(spent)} spent` : `${show(earned)} in, ${show(spent)} spent, ${show(saved)} saved`;
 }
 
 /** Twelve bars of spending, split by category, each with a thin bar beside it for what was saved. Tapping one opens that month. */
 export function YearChart({ view, onOpen }: { view: YearView; onOpen: (month: string) => void }) {
   const [pointed, setPointed] = useState<string | null>(null);
   const month = view.months.find((m) => m.month === pointed);
-  const hasSaving = view.months.some((m) => m.saved > 0);
+  const hasSaving = view.months.some((m) => (m.saved ?? 0) > 0);
   const parts = month?.parts.flatMap((amount, i) => (amount > 0 ? [`${view.groups[i].name} ${money(amount)}`] : [])).join(", ");
   const top = view.ticks[view.ticks.length - 1];
   const legend = view.groups
@@ -75,7 +74,7 @@ export function YearChart({ view, onOpen }: { view: YearView; onOpen: (month: st
                           )
                       )}
                     </span>
-                    {m.saved > 0 && <span className="w-1/5 max-w-2 rounded-t-sm" style={{ height: `${(m.saved / top) * 100}%`, backgroundColor: SAVED_COLOR }} />}
+                    {m.saved !== null && m.saved > 0 && <span className="w-1/5 max-w-2 rounded-t-sm" style={{ height: `${(m.saved / top) * 100}%`, backgroundColor: SAVED_COLOR }} />}
                   </span>
                   <span className={cn("block pb-2 pt-1.5 text-center text-xs", m.source ? "text-ink" : "text-slate")}>{monthName(m.month).charAt(0)}</span>
                 </button>

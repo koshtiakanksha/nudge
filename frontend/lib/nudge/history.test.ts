@@ -55,7 +55,7 @@ describe("monthView", () => {
   ];
   const view = monthView(stateWith({ log }), "2026-12");
   it("adds up the month, goals included", () => {
-    expect(view).toMatchObject({ source: "logged", earned: 300, spent: 740.5, saved: 0, goals: 400, left: -440.5, byCategory: { groc: 270, eat: 11.5, shop: 50, fun: 0, other: 9 } });
+    expect(view).toMatchObject({ source: "logged", earned: 300, spent: 740.5, saved: -440.5, aside: 0, goals: 400, byCategory: { groc: 270, eat: 11.5, shop: 50, fun: 0, other: 9 } });
   });
   it("compares each category with a month's worth of its amount", () => {
     const rows = Object.fromEntries(view.spending.map((e) => [e.category.id, [e.used, e.planned, e.over]]));
@@ -70,7 +70,7 @@ describe("monthView", () => {
     expect(both.repeats).toHaveLength(2);
   });
   it("knows when a month is empty", () => {
-    expect(monthView(stateWith(), NOV)).toMatchObject({ source: null, earned: null, spent: 0, saved: 0, repeats: [] });
+    expect(monthView(stateWith(), NOV)).toMatchObject({ source: null, earned: null, spent: 0, saved: null, repeats: [] });
   });
   it("starts from the first month with anything in it", () => {
     expect(firstMonth(stateWith(), WED)).toBe("2027-01");
@@ -87,11 +87,11 @@ describe("yearView", () => {
   it("has twelve months, split by the categories used, with Other last", () => {
     expect(view.months).toHaveLength(12);
     expect(view.groups.map((g) => g.name)).toEqual(["Groceries", "Eating out", "Other"]);
-    expect(view.months[1]).toEqual({ month: "2027-02", source: "typed", earned: null, spent: 450, saved: 0, left: null, parts: [420, 0, 30], future: false });
+    expect(view.months[1]).toEqual({ month: "2027-02", source: "typed", earned: null, spent: 450, saved: null, aside: 0, parts: [420, 0, 30], future: false });
     expect(view.months.map((m) => m.future)).toEqual([...Array(3).fill(false), ...Array(9).fill(true)]);
   });
   it("averages finished months, leaving out this one and empty ones", () => {
-    expect(view.stats).toMatchObject({ averageSpent: 375, averageSaved: 0, count: 2, biggest: { month: "2027-02" }, smallest: { month: "2027-01" } });
+    expect(view.stats).toMatchObject({ averageSpent: 375, count: 2, biggest: { month: "2027-02" }, smallest: { month: "2027-01" } });
     expect(view.months[2]).toMatchObject({ source: "logged", spent: 12 });
     expect(year({}, { log: [bought("2027-03-02", "coffee", 12)] }).stats).toBeNull();
   });
@@ -115,7 +115,7 @@ describe("spent and saved", () => {
   const bills = [makeBill("rent", "Rent", 500, "month", "2027-02-01"), makeBill("inv", "Investing", 100, "month", "2027-02-05", "saving")];
   const paid = catchUp(stateWith({ bills }), "2027-02-05").state;
   it("are kept apart, with bills counted as spent", () => {
-    expect(monthSpending(paid, "2027-02")).toMatchObject({ source: "logged", spent: 500, saved: 100 });
+    expect(monthSpending(paid, "2027-02")).toMatchObject({ source: "logged", spent: 500, aside: 100 });
     const view = monthView(paid, "2027-02");
     expect(view.saving.map((r) => [r.category.name, r.used, r.planned])).toEqual([["Investing", 100, 100]]);
     expect(view.spending[0]).toMatchObject({ category: { name: "Rent" }, used: 500, planned: 500, over: 0 });
@@ -123,36 +123,36 @@ describe("spent and saved", () => {
   });
   it("work for typed months, and in the year without saving in the bars", () => {
     const typedToo = savePastMonth(paid, "2027-01", { rent: 500, inv: 80, eat: 20 });
-    expect(monthSpending(typedToo, "2027-01")).toMatchObject({ spent: 520, saved: 80 });
+    expect(monthSpending(typedToo, "2027-01")).toMatchObject({ spent: 520, aside: 80 });
     const view = yearView(typedToo, "2027", "2027-03-02");
     expect(view.groups.map((g) => g.name)).toEqual(["Rent", "Eating out", "Other"]);
-    expect(view.months[0]).toMatchObject({ spent: 520, saved: 80, parts: [500, 20, 0] });
-    expect(view.stats).toMatchObject({ averageSpent: 510, averageSaved: 90 });
+    expect(view.months[0]).toMatchObject({ spent: 520, aside: 80, parts: [500, 20, 0] });
+    expect(view.stats).toMatchObject({ averageSpent: 510 });
   });
 });
 
-describe("money in and left over", () => {
+describe("money in and saved", () => {
   const paid = catchUp(stateWith(), "2027-02-01").state; // $400 on Jan 15 and 29, rent on Feb 1
   it("counts income as it arrives, and extra money as other income", () => {
     const state = { ...paid, log: [...paid.log, bought("2027-01-20", "venmo", -25, "other", "income"), bought("2027-01-21", "coffee", 5), bought("2027-01-22", "coffee refund", -5)] };
     const view = monthView(state, "2027-01");
-    expect(view).toMatchObject({ earned: 825, spent: 0, saved: 0, left: 825 });
+    expect(view).toMatchObject({ earned: 825, spent: 0, saved: 825, aside: 0 });
     expect(view.income).toEqual([{ id: "pay", name: "Pay", amount: 800 }, { id: "other", name: "Other income", amount: 25 }]);
   });
   it("takes both spending and saving off", () => {
     const state = savePastMonth(stateWith({ bills: [makeBill("inv", "Investing", 100, "month", "2027-02-05", "saving")] }), NOV, { groc: 300, inv: 150 }, { pay: 800, other: 20 });
-    expect(monthSpending(state, NOV)).toMatchObject({ earned: 820, spent: 300, saved: 150, left: 370 });
+    expect(monthSpending(state, NOV)).toMatchObject({ earned: 820, spent: 300, saved: 520, aside: 150 });
   });
   it("isn't guessed for months typed without income", () => {
-    expect(monthSpending(savePastMonth(stateWith(), NOV, typed), NOV)).toMatchObject({ earned: null, left: null });
+    expect(monthSpending(savePastMonth(stateWith(), NOV, typed), NOV)).toMatchObject({ earned: null, saved: null });
   });
   it("keeps the name of an income that was removed", () => {
     expect(monthView(removeIncome(paid, "pay", "2027-02-01"), "2027-01").income).toEqual([{ id: "pay", name: "Pay", amount: 800 }]);
   });
-  it("adds up the year, leaving months without income out of left over", () => {
+  it("adds up the year, leaving months without income out of saved", () => {
     const state = savePastMonth(savePastMonth(stateWith(), "2026-10", { eat: 100 }, { pay: 300 }), NOV, { eat: 999 });
-    expect(yearView(state, "2026", WED).totals).toEqual({ earned: 300, spent: 1099, saved: 0, left: 200, withoutIncome: 1 });
-    expect(yearView(state, "2025", WED).totals).toEqual({ earned: null, spent: 0, saved: 0, left: null, withoutIncome: 0 });
+    expect(yearView(state, "2026", WED).totals).toEqual({ earned: 300, spent: 1099, saved: 200, aside: 0, withoutIncome: 1 });
+    expect(yearView(state, "2025", WED).totals).toEqual({ earned: null, spent: 0, saved: null, aside: 0, withoutIncome: 0 });
   });
 });
 
@@ -161,7 +161,7 @@ describe("one-time items in the past", () => {
   const state = saveIncome(laptop, makeRepeating("g", "Grant", 500, "once", "2026-11-04"), WED);
   it("show in their month only", () => {
     const view = monthView(state, NOV);
-    expect(view).toMatchObject({ earned: 500, spent: 900, left: -400, income: [{ name: "Grant", amount: 500 }] });
+    expect(view).toMatchObject({ earned: 500, spent: 900, saved: -400, income: [{ name: "Grant", amount: 500 }] });
     expect(view.spending.find((r) => r.category.id === "lap")).toMatchObject({ used: 900, planned: 900, over: 0 });
     expect(monthView(state, "2026-12").spending.map((r) => r.category.id)).not.toContain("lap");
     expect(firstMonth(state, WED)).toBe(NOV);

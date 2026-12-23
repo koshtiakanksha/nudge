@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { bankMoney, changeStore, editPlan, finishSetup, forgetStore, removeIncome, saveIncome, setBankMoney, setCardOwed } from "@/lib/nudge/actions";
-import { activeIncomes, isAutomatic, loggable } from "@/lib/nudge/categories";
+import { activeIncomes, isAutomatic, loggable, usualMonth } from "@/lib/nudge/categories";
 import { isDate, shortDay } from "@/lib/nudge/dates";
 import { saveFile } from "@/lib/nudge/device";
 import { exactMoney } from "@/lib/nudge/money";
@@ -12,6 +12,7 @@ import { blankState, deleteOldCopy, exportBackup, importBackup, newId, type Freq
 import { addDays } from "@/lib/runway";
 import { parseMoney } from "@/lib/student-plan";
 import { Categories } from "./categories";
+import { Figures } from "./figures";
 import { HomeScreenGuide } from "./home-screen-guide";
 import { firstDay, inRange, lastDay, oneTimeAdded, oneTimeNote } from "./one-time";
 import { AMOUNT_ERROR, Button, Card, Heading, RemoveButton, SavedAmount, SelectField, TextField } from "./ui";
@@ -86,6 +87,10 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
       <Heading>Categories</Heading>
       <p className="mb-2 text-sm text-slate">Everything you pay for or put aside: rent, groceries, investing. Tap one to change it.</p>
       <Categories state={state} today={today} update={update} say={say} />
+
+      <Heading>Your usual month</Heading>
+      <UsualMonth state={state} />
+
       {Object.keys(state.learned).length > 0 && <Stores state={state} update={update} say={say} />}
 
       {!state.setupDone && (
@@ -170,6 +175,22 @@ function EndDate({ state, today, update }: { state: NudgeState; today: string; u
         if (!problem(end)) update((s, day) => editPlan(s, { end }, day));
       }}
     />
+  );
+}
+
+/** What everything above adds up to. */
+export function UsualMonth({ state }: { state: NudgeState }) {
+  const month = usualMonth(state);
+  return (
+    <Card>
+      <div aria-live="polite">
+        {month.earned > 0 ? <Figures {...month} savedLabel={month.saved < 0 ? "Not enough coming in" : "You could save"} planned /> : <Figures {...month} earned={null} saved={null} planned />}
+      </div>
+      <p className="mt-3 text-sm text-slate">
+        {month.earned > 0 ? "" : "Add income that repeats to see what you could save. "}
+        Weekly amounts are counted as a month&apos;s worth. One-time items and goals aren&apos;t included.
+      </p>
+    </Card>
   );
 }
 
