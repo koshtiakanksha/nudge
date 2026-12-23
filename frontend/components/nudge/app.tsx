@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CalendarDays, LineChart, Settings2 } from "lucide-react";
+import { BarChart3, CalendarDays, LineChart, Settings2 } from "lucide-react";
 import { cn } from "@/lib/format";
 import { blankState } from "@/lib/nudge/state";
+import { HistoryTab } from "./history-tab";
 import { PlanTab } from "./plan-tab";
 import { ImportButton, SetupTab } from "./setup-tab";
 import { Button, Card } from "./ui";
@@ -14,6 +15,7 @@ import { WeekTab } from "./week-tab";
 const TABS = [
   { id: "week", label: "This week", Icon: CalendarDays },
   { id: "plan", label: "Plan", Icon: LineChart },
+  { id: "history", label: "History", Icon: BarChart3 },
   { id: "setup", label: "Setup", Icon: Settings2 },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
@@ -78,7 +80,7 @@ export function NudgeApp() {
         )}
         {ready && tab !== "setup" && !view.state.setupDone && (
           <>
-            <h1 className="font-display text-2xl font-semibold">{tab === "week" ? "This week" : "Plan"}</h1>
+            <h1 className="font-display text-2xl font-semibold">{TABS.find((t) => t.id === tab)?.label}</h1>
             <a href="#setup" className="mt-1 flex h-11 items-center font-medium text-moss underline underline-offset-2">
               Finish Setup first
             </a>
@@ -86,6 +88,7 @@ export function NudgeApp() {
         )}
         {ready && tab === "week" && view.state.setupDone && <WeekTab state={view.state} today={view.today} update={update} say={say} />}
         {ready && tab === "plan" && view.state.setupDone && <PlanTab state={view.state} today={view.today} update={update} say={say} />}
+        {ready && tab === "history" && view.state.setupDone && <HistoryTab state={view.state} today={view.today} update={update} say={say} />}
       </main>
 
       {ready && (

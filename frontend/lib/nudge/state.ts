@@ -1,6 +1,7 @@
 /** What Nudge remembers. It is kept only in this browser. */
 import { defaultEndDate } from "../student-plan";
 import { daysBetween, isDate } from "./dates";
+import { add } from "./money";
 
 export type Frequency = "weekly" | "biweekly" | "monthly";
 
@@ -43,6 +44,14 @@ export interface LogItem {
 
 /** Everyday spending, including money put back in an envelope. */
 export const isEveryday = (item: LogItem) => item.kind !== "planned" && item.kind !== "income";
+
+/** A month from before Nudge, typed in as totals. Only for looking back. */
+export interface PastMonth {
+  /** "YYYY-MM" */
+  month: string;
+  /** Dollars by envelope id. */
+  totals: Record<string, number>;
+}
 
 export interface Envelope {
   id: string;
@@ -97,6 +106,7 @@ export interface NudgeState {
   week: WeekRecord | null;
   lastMatch: string | null;
   lastBackup: string | null;
+  history: PastMonth[];
 }
 
 /** Catches purchases without a better home, so it can't be removed. */
@@ -134,6 +144,7 @@ export function blankState(today: string): NudgeState {
     week: null,
     lastMatch: null,
     lastBackup: null,
+    history: [],
   };
 }
 
@@ -191,6 +202,12 @@ function week(value: unknown): WeekRecord | null {
   };
 }
 
+function pastMonth(past: Fields, known: (id: string) => string): PastMonth {
+  const totals: Record<string, number> = {};
+  for (const [id, total] of Object.entries(fields(past.totals))) totals[known(id)] = add(totals[known(id)] ?? 0, amount(total));
+  return { month: date(`${text(past.month)}-01`).slice(0, 7), totals };
+}
+
 /** A complete state, or null if anything in it is missing or unreadable. */
 export function readState(value: unknown): NudgeState | null {
   try {
@@ -224,6 +241,7 @@ export function readState(value: unknown): NudgeState | null {
       week: week(saved.week),
       lastMatch: saved.lastMatch === null ? null : date(saved.lastMatch),
       lastBackup: optional(saved.lastBackup, date),
+      history: optional(saved.history, (value) => list(value, (past) => pastMonth(past, known))) ?? [],
     };
   } catch (error) {
     if (error instanceof BadData) return null;

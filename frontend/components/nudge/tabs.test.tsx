@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { bought, stateWith, WED } from "@/lib/nudge/fixtures";
 import type { NudgeState } from "@/lib/nudge/state";
+import { HistoryTab, Month, PastMonthForm, Year } from "./history-tab";
 import { PlanTab } from "./plan-tab";
 import { SetupTab } from "./setup-tab";
 import { EditItem, WeekTab } from "./week-tab";
@@ -33,6 +34,42 @@ describe("Plan", () => {
     const text = textOf(renderToStaticMarkup(<PlanTab state={stateWith({ plans })} today={WED} update={nothing} say={nothing} />));
     expect(text).toContain("Coming up One-off costs and income, like a concert or a refund. Concert Mar 15");
     expect(text).not.toMatch(/what if/i);
+  });
+});
+
+describe("History", () => {
+  const props = { today: WED, update: nothing, say: nothing };
+  const history = [{ month: "2026-11", totals: { groc: 300 } }];
+  const month = (changes: Partial<NudgeState>, name: string, typeable = true) =>
+    textOf(renderToStaticMarkup(<Month state={stateWith(changes)} month={name} current={name === "2027-01"} onType={typeable ? nothing : null} onDelete={nothing} />));
+  it("opens on this month, with a way to add past ones", () => {
+    const text = textOf(renderToStaticMarkup(<HistoryTab state={stateWith({ log: [bought(WED, "coffee", 5), bought(WED, "coffee", 6)] })} {...props} />));
+    expect(text).toContain("January 2027");
+    expect(text).toContain("Spent so far $11");
+    expect(text).toContain("Top repeat purchases Coffee 2 times $11");
+    expect(text).toContain("Add a past month");
+  });
+  it("lets typed months be edited or deleted, but not logged ones", () => {
+    const typed = month({ history }, "2026-11");
+    expect(typed).toContain("Spent $300");
+    expect(typed).toContain("Groceries $300 of $260 $40 over");
+    expect(typed).toContain("Edit totals Delete");
+    expect(month({ log: [bought(WED, "coffee", 5)] }, "2027-01", false)).not.toContain("Delete");
+  });
+  it("shows a year of months to open, with the average, biggest and smallest", () => {
+    const two = [...history, { month: "2026-12", totals: { eat: 100 } }];
+    const html = renderToStaticMarkup(<Year state={stateWith({ history: two })} today={WED} year="2026" first="2026-11" move={nothing} onOpen={nothing} />);
+    expect(html.match(/<button[^>]*aria-label="\w+ 2026,/g)).toHaveLength(12);
+    expect(html).toContain('aria-label="November 2026, $300"');
+    expect(html).toContain('aria-label="March 2026, nothing added"');
+    expect(textOf(html)).toContain("Monthly average 2 finished months $200 Biggest November 2026 $300 Smallest December 2026 $100");
+  });
+  it("asks for one total per envelope, starting from what's known", () => {
+    const html = renderToStaticMarkup(<PastMonthForm state={stateWith({ history })} {...props} first="2026-11" onClose={nothing} />);
+    expect(textOf(html)).toContain("Edit November 2026");
+    expect(html).toContain('value="300"');
+    const blank = textOf(renderToStaticMarkup(<PastMonthForm state={stateWith()} {...props} first="2026-12" onClose={nothing} />));
+    for (const label of ["Add a past month", "December 2026", "Groceries", "Eating out", "Fun", "Shopping", "Other"]) expect(blank).toContain(label);
   });
 });
 
