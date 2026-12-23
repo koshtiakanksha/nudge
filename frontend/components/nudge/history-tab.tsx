@@ -3,9 +3,9 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/format";
-import { addMonths, deletePastMonth, firstMonth, monthName, monthOf, monthsToAdd, monthSpending, monthView, savePastMonth, yearView, type CategoryMonth } from "@/lib/nudge/history";
+import { addMonths, deletePastMonth, firstMonth, monthName, monthOf, monthsToAdd, monthSpending, monthView, savePastMonth, yearView, type CategoryMonth, type MonthSpending } from "@/lib/nudge/history";
 import { exactMoney, money } from "@/lib/nudge/money";
-import type { NudgeState } from "@/lib/nudge/state";
+import { OTHER, type NudgeState } from "@/lib/nudge/state";
 import { parseMoney } from "@/lib/student-plan";
 import { AMOUNT_ERROR, Button, Card, Heading, Meter, SelectField, TextField } from "./ui";
 import type { Update } from "./use-nudge";
@@ -84,7 +84,6 @@ export function HistoryTab(props: Props) {
           Add a past month
         </Button>
       )}
-      <p className="mt-3 text-sm text-slate">Goals and Coming up items aren&apos;t included.</p>
     </>
   );
 }
@@ -107,6 +106,14 @@ export function Year({ state, today, year, first, move, onOpen }: YearProps) {
   return (
     <>
       <Arrows label={year} back={year > first.slice(0, 4)} next={year < today.slice(0, 4)} move={move} />
+      <Card className="mb-3">
+        <Figures {...view.totals} />
+        {view.totals.withoutIncome > 0 && (
+          <p className="mt-2 text-sm text-slate">
+            {view.totals.withoutIncome} {view.totals.withoutIncome === 1 ? "month has" : "months have"} no income added, so Left over leaves {view.totals.withoutIncome === 1 ? "it" : "them"} out.
+          </p>
+        )}
+      </Card>
       <Card>
         <YearChart view={view} onOpen={onOpen} />
       </Card>
@@ -187,16 +194,21 @@ export function Month({ state, month, current, onType, onDelete }: MonthProps) {
   return (
     <>
       <Card>
-        <dl className="grid grid-cols-2 gap-3">
-          <Figure label={current ? "Spent so far" : "Spent"} amount={view.spent} />
-          <Figure label={current ? "Saved so far" : "Saved"} amount={view.saved} />
-        </dl>
-        <Rows rows={view.spending} />
+        <Figures {...view} />
+        {view.earned === null && <p className="mt-2 text-sm text-slate">No income added for this month. Tap Edit totals to add it.</p>}
+        {view.income.length > 0 && (
+          <Section title="In">
+            <Amounts rows={view.income} />
+          </Section>
+        )}
+        <Section title="Spent">
+          <Rows rows={view.spending} />
+          {view.goals > 0 && <Amounts rows={[{ id: "goals", name: "Goals", amount: view.goals }]} />}
+        </Section>
         {view.saving.length > 0 && (
-          <>
-            <h3 className="mt-4 border-t border-line pt-3 text-sm text-slate">Saving</h3>
+          <Section title="Saved">
             <Rows rows={view.saving} saving />
-          </>
+          </Section>
         )}
         <p className="mt-3 text-sm text-slate">Compared with today&apos;s amounts. Weekly ones are shown as a month&apos;s worth.</p>
       </Card>
@@ -235,12 +247,42 @@ export function Month({ state, month, current, onType, onDelete }: MonthProps) {
   );
 }
 
-function Figure({ label, amount }: { label: string; amount: number }) {
+/** The four numbers for a month or a year. */
+function Figures({ earned, spent, saved, left }: Pick<MonthSpending, "earned" | "spent" | "saved" | "left">) {
+  const figures = [["In", earned], ["Spent", spent], ["Saved", saved], ["Left over", left]] as const;
   return (
-    <div className="min-w-0">
-      <dt className="text-sm text-slate">{label}</dt>
-      <dd className="break-words font-display text-3xl font-semibold leading-tight">{exactMoney(amount)}</dd>
-    </div>
+    <dl className="grid grid-cols-2 gap-3">
+      {figures.map(([label, amount]) => (
+        <div key={label} className="min-w-0">
+          <dt className="text-sm text-slate">{label}</dt>
+          <dd className={cn("break-words font-display text-2xl font-semibold leading-tight", amount !== null && amount < 0 && "text-clay", amount === null && "text-slate")}>
+            {amount === null ? "–" : exactMoney(amount)}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <>
+      <h3 className="mt-4 border-t border-line pt-3 text-sm text-slate">{title}</h3>
+      {children}
+    </>
+  );
+}
+
+function Amounts({ rows }: { rows: { id: string; name: string; amount: number }[] }) {
+  return (
+    <ul className="divide-y divide-line">
+      {rows.map(({ id, name, amount }) => (
+        <li key={id} className="flex items-baseline justify-between gap-3 py-2">
+          <span className="min-w-0 break-words font-medium">{name}</span>
+          <span className="shrink-0 text-sm text-slate">{exactMoney(amount)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -266,31 +308,55 @@ function Rows({ rows, saving = false }: { rows: CategoryMonth[]; saving?: boolea
 /** One total per category. Starts from what's already known about the month. */
 export function PastMonthForm({ state, today, update, say, first, onClose }: Props & { first: string; onClose: (saved: string | null) => void }) {
   const editing = state.history.some((past) => past.month === first);
-  const known = (month: string) =>
-    Object.fromEntries(Object.entries(monthSpending(state, month).byCategory).map(([id, total]) => [id, total > 0 ? String(total) : ""]));
+  // Income and categories can share an id ("other"), so each field has its own key.
+  const known = (month: string): Record<string, string> => {
+    const { byCategory, byIncome } = monthSpending(state, month);
+    const texts = (kind: string, totals: Record<string, number>) => Object.entries(totals).map(([id, total]) => [`${kind}:${id}`, total > 0 ? String(total) : ""]);
+    return Object.fromEntries([...texts("in", byIncome), ...texts("out", byCategory)]);
+  };
   const [month, setMonth] = useState(first);
   const [text, setText] = useState<Record<string, string>>(() => known(first));
   const [touched, setTouched] = useState(false);
   const [tried, setTried] = useState(false);
-  const amount = (id: string) => (text[id]?.trim() ? parseMoney(text[id]) : 0);
-  const start = monthSpending(state, first).byCategory;
-  const categories = state.categories.filter((c) => !c.removed || start[c.id]);
-  const amounts = categories.map((c) => [c.id, amount(c.id)] as const);
-  const empty = amounts.every(([, value]) => value === 0);
+  const amount = (key: string) => (text[key]?.trim() ? parseMoney(text[key]) : 0);
+  const start = monthSpending(state, month);
+  const incomes = [...state.incomes.filter((i) => (!i.removed && i.frequency !== "once") || start.byIncome[i.id]), { id: OTHER, name: "Other income" }];
+  const categories = state.categories.filter((c) => (!c.removed && c.per !== "once") || start.byCategory[c.id]);
+  const keys = [...incomes.map((i) => `in:${i.id}`), ...categories.map((c) => `out:${c.id}`)];
+  const empty = keys.every((key) => amount(key) === 0);
+  /** What was typed. A known amount that was cleared is saved as 0. */
+  const totals = (kind: string, ids: { id: string }[], before: Record<string, number>) =>
+    Object.fromEntries(ids.map(({ id }) => [id, amount(`${kind}:${id}`) ?? 0] as const).filter(([id, value]) => value || before[id]));
 
   const save = (event: React.FormEvent) => {
     event.preventDefault();
-    if (empty || amounts.some(([, value]) => value === null)) return setTried(true);
-    const totals = Object.fromEntries(amounts.filter(([, value]) => value) as [string, number][]);
-    update((s) => savePastMonth(s, month, totals));
+    if (empty || keys.some((key) => amount(key) === null)) return setTried(true);
+    const income = totals("in", incomes, start.byIncome);
+    update((s) => savePastMonth(s, month, totals("out", categories, start.byCategory), Object.keys(income).length > 0 ? income : undefined));
     say(`Saved ${monthName(month)}.`);
     onClose(month);
   };
 
+  const field = (key: string, label: string) => (
+    <TextField
+      key={key}
+      label={label}
+      inputMode="decimal"
+      maxLength={14}
+      placeholder="0"
+      value={text[key] ?? ""}
+      error={tried && amount(key) === null ? AMOUNT_ERROR : null}
+      onChange={(value) => {
+        setText({ ...text, [key]: value });
+        setTouched(true);
+      }}
+    />
+  );
+
   return (
     <>
       <h1 className="font-display text-2xl font-semibold leading-tight">{editing ? `Edit ${monthName(month)}` : "Add a past month"}</h1>
-      <p className="mt-1 text-sm text-slate">One total per category. This is only for looking back, so it doesn&apos;t change your balance or this week.</p>
+      <p className="mt-1 text-sm text-slate">One total for each. This is only for looking back, so it doesn&apos;t change your balance or this week.</p>
       <Card className="mt-4">
         <form onSubmit={save} noValidate>
           {!editing && (
@@ -306,23 +372,10 @@ export function PastMonthForm({ state, today, update, say, first, onClose }: Pro
               />
             </div>
           )}
-          <div className="grid grid-cols-2 gap-3">
-            {categories.map((category) => (
-              <TextField
-                key={category.id}
-                label={category.type === "saving" ? `${category.name} (saved)` : category.name}
-                inputMode="decimal"
-                maxLength={14}
-                placeholder="0"
-                value={text[category.id] ?? ""}
-                error={tried && amount(category.id) === null ? AMOUNT_ERROR : null}
-                onChange={(value) => {
-                  setText({ ...text, [category.id]: value });
-                  setTouched(true);
-                }}
-              />
-            ))}
-          </div>
+          <h2 className="mb-2 font-medium">Money in</h2>
+          <div className="grid grid-cols-2 gap-3">{incomes.map(({ id, name }) => field(`in:${id}`, name))}</div>
+          <h2 className="mb-2 mt-4 font-medium">Money out</h2>
+          <div className="grid grid-cols-2 gap-3">{categories.map(({ id, name, type }) => field(`out:${id}`, type === "saving" ? `${name} (saved)` : name))}</div>
           {tried && empty && (
             <p role="alert" className="mt-2 text-sm text-clay">
               Add at least one amount.

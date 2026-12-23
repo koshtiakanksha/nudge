@@ -3,7 +3,7 @@ import { defaultEndDate } from "../student-plan";
 import { daysBetween, isDate } from "./dates";
 import { add } from "./money";
 
-export type Frequency = "weekly" | "biweekly" | "monthly";
+export type Frequency = "once" | "weekly" | "biweekly" | "monthly";
 
 export interface RepeatingItem {
   id: string;
@@ -14,20 +14,14 @@ export interface RepeatingItem {
   next: string;
   /** Monthly only: the intended day, so the 31st returns to the 31st after February. */
   dayOfMonth?: number;
+  /** Off the list, but still needed to show past months. */
+  removed?: true;
 }
 
 export interface Goal {
   id: string;
   name: string;
   amount: number;
-  date: string;
-}
-
-export interface PlannedItem {
-  id: string;
-  name: string;
-  amount: number;
-  direction: "in" | "out";
   date: string;
 }
 
@@ -40,12 +34,16 @@ export interface LogItem {
   category: string;
   /**
    * "match": found by a bank match. "bill": paid itself on its due date.
-   * "saving": put aside, not spent. "planned": a goal or Coming up item.
-   * "income": extra money that isn't for a category.
+   * "saving": put aside, not spent. "planned": a goal.
+   * "income": money in that isn't for a category.
    */
   kind?: "match" | "bill" | "saving" | "planned" | "income";
   /** Only an amount was typed. It counts under Other until it's sorted. */
   unsorted?: true;
+  /** Income that arrived by itself: which one. */
+  source?: string;
+  /** Added with a date in the past, so the balance already includes it. */
+  historyOnly?: true;
 }
 
 /** Everyday spending, including money put back in a category. */
@@ -57,9 +55,12 @@ export interface PastMonth {
   month: string;
   /** Dollars by category id. */
   totals: Record<string, number>;
+  /** The same for each income, if any was typed. */
+  income?: Record<string, number>;
 }
 
-export type Per = "week" | "biweekly" | "month";
+/** "once" always has a date. */
+export type Per = "week" | "biweekly" | "month" | "once";
 
 /** Something money goes to: rent, groceries, investments. */
 export interface Category {
@@ -111,7 +112,6 @@ export interface NudgeState {
   cushion: number;
   incomes: RepeatingItem[];
   goals: Goal[];
-  plans: PlannedItem[];
   categories: Category[];
   log: LogItem[];
   /** Which category the user picked for each store or word. These win over the built-in list. */
@@ -139,7 +139,6 @@ export function blankState(today: string): NudgeState {
     cushion: 100,
     incomes: [],
     goals: [],
-    plans: [],
     categories: [
       { id: "groc", name: "Groceries", amount: 60, per: "week", type: "spending" },
       { id: "eat", name: "Eating out", amount: 35, per: "week", type: "spending" },
@@ -184,8 +183,11 @@ const date = (value: unknown) => check(isDate(value) && value >= "2000-01-01" &&
 const oneOf = <T extends string>(value: unknown, options: readonly T[]) => check(options.includes(value as T), value as T);
 
 function repeating(item: Fields): RepeatingItem {
-  const frequency = oneOf(item.frequency, ["weekly", "biweekly", "monthly"] as const);
-  const base = { id: text(item.id), name: text(item.name), amount: amount(item.amount), frequency, next: date(item.next) };
+  const frequency = oneOf(item.frequency, ["once", "weekly", "biweekly", "monthly"] as const);
+  const base = {
+    id: text(item.id), name: text(item.name), amount: amount(item.amount), frequency, next: date(item.next),
+    ...(item.removed === true ? { removed: true as const } : {}),
+  };
   if (frequency !== "monthly") return base;
   const day = signed(item.dayOfMonth);
   return { ...base, dayOfMonth: check(Number.isInteger(day) && day >= 1 && day <= 31, day) };
@@ -212,15 +214,30 @@ function week(value: unknown): WeekRecord | null {
   };
 }
 
-function pastMonth(past: Fields, known: (id: string) => string): PastMonth {
-  const totals: Record<string, number> = {};
-  for (const [id, total] of Object.entries(fields(past.totals))) totals[known(id)] = add(totals[known(id)] ?? 0, amount(total));
-  return { month: date(`${text(past.month)}-01`).slice(0, 7), totals };
+function pastMonth(past: Fields, category: (id: string) => string, source: (id: string) => string): PastMonth {
+  const read = (value: unknown, known: (id: string) => string) => {
+    const totals: Record<string, number> = {};
+    for (const [id, total] of Object.entries(fields(value))) totals[known(id)] = add(totals[known(id)] ?? 0, amount(total));
+    return totals;
+  };
+  const income = optional(past.income, (value) => read(value, source)); // not in months typed before income was asked for
+  return { month: date(`${text(past.month)}-01`).slice(0, 7), totals: read(past.totals, category), ...(income ? { income } : {}) };
+}
+
+/** Coming up items, from before they became one-time income and categories. */
+function readPlans(saved: Fields): { incomes: RepeatingItem[]; categories: Category[] } {
+  const plans = (optional(saved.plans, (value) => list(value, (p) => p)) ?? []).map((p) => ({
+    item: { id: text(p.id), name: text(p.name), amount: amount(p.amount) }, moneyIn: oneOf(p.direction, ["in", "out"] as const) === "in", next: date(p.date),
+  }));
+  return {
+    incomes: plans.filter((p) => p.moneyIn).map(({ item, next }) => ({ ...item, frequency: "once", next })),
+    categories: plans.filter((p) => !p.moneyIn).map(({ item, next }) => ({ ...item, per: "once", type: "spending", next })),
+  };
 }
 
 function category(item: Fields): Category {
   const id = text(item.id);
-  const base = { id, name: text(item.name), amount: amount(item.amount), per: oneOf(item.per, ["week", "biweekly", "month"] as const) };
+  const base = { id, name: text(item.name), amount: amount(item.amount), per: oneOf(item.per, ["week", "biweekly", "month", "once"] as const) };
   if (id === OTHER) return { ...base, type: "spending" }; // always there for purchases without a better home
   const next = optional(item.next, date);
   const day = next && base.per === "month" ? check(Number.isInteger(item.dayOfMonth) && signed(item.dayOfMonth) >= 1 && signed(item.dayOfMonth) <= 31, item.dayOfMonth as number) : null;
@@ -233,7 +250,7 @@ function category(item: Fields): Category {
   };
 }
 
-const PER = { weekly: "week", biweekly: "biweekly", monthly: "month" } as const;
+const PER = { once: "once", weekly: "week", biweekly: "biweekly", monthly: "month" } as const;
 
 /** The categories, made from bills and envelopes if the data is from before there were any. */
 function readCategories(saved: Fields): Category[] {
@@ -256,7 +273,11 @@ function readCategories(saved: Fields): Category[] {
 export function readState(value: unknown): NudgeState | null {
   try {
     const saved = fields(value);
-    const categories = readCategories(saved);
+    const plans = readPlans(saved);
+    const current = readCategories(saved);
+    const categories = [...current.filter((c) => c.id !== OTHER), ...plans.categories, ...current.filter((c) => c.id === OTHER)];
+    const incomes = [...list(saved.incomes, repeating), ...plans.incomes];
+    const knownIncome = (id: string) => (incomes.some((i) => i.id === id) ? id : OTHER);
     const known = (id: string) => (categories.some((e) => e.id === id) ? id : OTHER);
     return {
       setupDone: check(typeof saved.setupDone === "boolean", saved.setupDone as boolean),
@@ -265,16 +286,15 @@ export function readState(value: unknown): NudgeState | null {
       cardOwed: optional(saved.cardOwed, amount), // not in data saved before cards were added
       end: date(saved.end),
       cushion: amount(saved.cushion),
-      incomes: list(saved.incomes, repeating),
+      incomes,
       goals: list(saved.goals, (g) => ({ id: text(g.id), name: text(g.name), amount: amount(g.amount), date: date(g.date) })),
-      plans: list(saved.plans, (p) => ({
-        id: text(p.id), name: text(p.name), amount: amount(p.amount), direction: oneOf(p.direction, ["in", "out"] as const), date: date(p.date),
-      })),
       categories,
       log: list(saved.log, (l) => ({
         id: text(l.id), date: date(l.date), text: text(l.text), amount: signed(l.amount), category: known(text(l.category ?? l.envelope)), // "envelope" before categories
         ...(l.kind === undefined ? {} : { kind: oneOf(l.kind, ["match", "bill", "saving", "planned", "income"] as const) }),
         ...(l.unsorted === true ? { unsorted: true as const } : {}),
+        ...(typeof l.source === "string" ? { source: knownIncome(l.source) } : {}),
+        ...(l.historyOnly === true ? { historyOnly: true as const } : {}),
       })),
       learned: Object.fromEntries(Object.entries(fields(saved.learned)).map(([word, id]) => [word, known(text(id))])),
       paydays: texts(saved.paydays).map(date),
@@ -282,7 +302,7 @@ export function readState(value: unknown): NudgeState | null {
       week: week(saved.week),
       lastMatch: saved.lastMatch === null ? null : date(saved.lastMatch),
       lastBackup: optional(saved.lastBackup, date),
-      history: optional(saved.history, (value) => list(value, (past) => pastMonth(past, known))) ?? [],
+      history: optional(saved.history, (value) => list(value, (past) => pastMonth(past, known, knownIncome))) ?? [],
     };
   } catch (error) {
     if (error instanceof BadData) return null;
@@ -292,15 +312,15 @@ export function readState(value: unknown): NudgeState | null {
 
 // --- Saving in this browser -----------------------------------------------
 
-export const STORAGE_KEY = "nudge.app.v2";
-/** Bills and envelopes, before they became categories. Read once and never written, so it's still there if anything goes wrong. */
-export const OLD_KEY = "nudge.app.v1";
+export const STORAGE_KEY = "nudge.app.v3";
+/** Earlier formats, newest first: with Coming up items, and with bills and envelopes. Read once and never written, so they're still there if anything goes wrong. */
+export const OLD_KEYS = ["nudge.app.v2", "nudge.app.v1"];
 type Store = Pick<Storage, "getItem" | "setItem">;
 
 /** For "Start over", which promises to delete everything. */
 export function deleteOldCopy(): void {
   try {
-    window.localStorage.removeItem(OLD_KEY);
+    OLD_KEYS.forEach((key) => window.localStorage.removeItem(key));
   } catch {
     // Storage is blocked, so there's nothing saved.
   }
@@ -321,7 +341,7 @@ export type Loaded = { status: "ok"; state: NudgeState } | { status: "empty" | "
 
 export function loadState(store: Store): Loaded {
   try {
-    const saved = store.getItem(STORAGE_KEY) ?? store.getItem(OLD_KEY);
+    const saved = [STORAGE_KEY, ...OLD_KEYS].map((key) => store.getItem(key)).find((text) => text !== null) ?? null;
     if (saved === null) return { status: "empty" };
     const state = readState(JSON.parse(saved));
     return state ? { status: "ok", state } : { status: "unreadable" };
@@ -332,7 +352,8 @@ export function loadState(store: Store): Loaded {
 
 // --- Backup file ------------------------------------------------------------
 
-const BACKUP_VERSION = 2; // 1 had bills and envelopes, which readState turns into categories
+const BACKUP_VERSION = 3;
+const OLD_VERSIONS: unknown[] = [1, 2]; // readState turns their bills, envelopes and Coming up items into what they are now
 const BACKUP_DAYS = 7;
 
 /** True when the last backup, or setup if there isn't one, was more than a week ago. */
@@ -357,7 +378,7 @@ export function importBackup(fileText: string): { state: NudgeState } | { error:
     return notBackup;
   }
   if (file.app !== "nudge") return notBackup;
-  if (file.version !== 1 && file.version !== BACKUP_VERSION) return { error: "That backup was made by a different version of Nudge." };
+  if (file.version !== BACKUP_VERSION && !OLD_VERSIONS.includes(file.version)) return { error: "That backup was made by a different version of Nudge." };
   const state = readState(file.state);
   return state ? { state } : { error: "That backup is damaged, so nothing was changed." };
 }

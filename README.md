@@ -16,12 +16,14 @@ and how far you could safely go. No account, no bank login, no uploads.
   forgives typos, and remembers your corrections. Type just "37" to sort it
   later.
 - **Plan:** where your money is heading, how sure that is, your tightest
-  day, goals, and "Coming up" for one-off costs and income.
-- **History:** each month's spent and saved by category, your repeat purchases,
-  or a whole year at a glance. You can type in totals for months from before
+  day, goals, and what's coming week by week.
+- **History:** what came in, was spent, was saved and was left over, for a
+  month or a whole year, with your repeat purchases. You can type in totals for months from before
   Nudge. They're only for looking back and never change your balance.
 - **Setup:** balance, credit card owed (optional), cushion, money coming in,
   categories, and backup. A category with a due date pays itself.
+  Income and categories can also be one-time: a future date goes in the plan,
+  a past one only in History.
 - **Quick page (`/quick`):** fill in a few blanks and see whether your
   money lasts. Nothing else to set up.
 

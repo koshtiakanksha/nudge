@@ -3,9 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { bought, stateWith, WED } from "@/lib/nudge/fixtures";
 import type { NudgeState } from "@/lib/nudge/state";
-import { makeBill } from "@/lib/nudge/schedule";
+import { makeBill, makeRepeating } from "@/lib/nudge/schedule";
 import { SortBadge } from "./app";
 import { CategoryForm } from "./categories";
+import { oneTimeNote } from "./one-time";
 import { HistoryTab, Month, PastMonthForm, Year } from "./history-tab";
 import { PlanTab } from "./plan-tab";
 import { SetupTab } from "./setup-tab";
@@ -41,7 +42,7 @@ describe("Categories in Setup", () => {
   });
   it("starts from the saved values, and Other keeps its type", () => {
     const form = (category: Parameters<typeof CategoryForm>[0]["category"]) =>
-      renderToStaticMarkup(<CategoryForm category={category} today={WED} update={nothing} say={nothing} close={nothing} />);
+      renderToStaticMarkup(<CategoryForm category={category} today={WED} end="2027-05-15" update={nothing} say={nothing} close={nothing} />);
     expect(form(invest)).toContain('<option value="saving" selected="">Saving</option>');
     expect(textOf(form(null))).toContain("Due date (optional)");
     const other = textOf(form(stateWith().categories.find((c) => c.id === "other")!));
@@ -49,12 +50,29 @@ describe("Categories in Setup", () => {
   });
 });
 
-describe("Plan", () => {
-  it("has Coming up for one-off costs and income", () => {
-    const plans = [{ id: "p", name: "Concert", amount: 90, direction: "out" as const, date: "2027-03-15" }];
-    const text = textOf(renderToStaticMarkup(<PlanTab state={stateWith({ plans })} today={WED} update={nothing} say={nothing} />));
-    expect(text).toContain("Coming up One-off costs and income, like a concert or a refund. Concert Mar 15");
-    expect(text).not.toMatch(/what if/i);
+describe("One time", () => {
+  it("replaces Coming up on Plan", () => {
+    const text = textOf(renderToStaticMarkup(<PlanTab state={stateWith()} today={WED} update={nothing} say={nothing} />));
+    expect(text).not.toMatch(/coming up|what if/i);
+    expect(text).toContain("Add it in Setup as One time");
+  });
+  it("can be picked for income and for categories, but not for Other", () => {
+    const html = setupTab({ incomes: [makeRepeating("g", "Grant", 500, "once", "2027-02-10")], categories: [makeBill("c", "Concert", 90, "once", "2027-03-15"), ...stateWith().categories] });
+    expect(html).toContain('<option value="once">One time</option>');
+    expect(textOf(html)).toContain("Grant One time · Feb 10 $500");
+    expect(textOf(html)).toContain("Concert Pays itself Mar 15 $90 one time");
+    const other = stateWith().categories.find((c) => c.id === "other")!;
+    const form = (category: typeof other | null) => renderToStaticMarkup(<CategoryForm category={category} today={WED} end="2027-05-15" update={nothing} say={nothing} close={nothing} />);
+    expect(form(null)).toContain("One time");
+    expect(form(other)).not.toContain("One time");
+  });
+  it("explains what the date does", () => {
+    const note = (date: string) => oneTimeNote(date, WED, "2027-05-15");
+    expect(note("2027-03-15")).toBe("Counted in your plan on Mar 15, then changes your balance by itself.");
+    expect(note("2026-11-03")).toBe("Only goes in November 2026 in History. Your balance stays the same.");
+    expect(note(WED)).toBe("Changes your balance now.");
+    expect(note("2027-06-01")).toBe("Your plan ends on May 15, so it isn't counted yet.");
+    expect(note("")).toBe("A future date goes in your plan. A past one only goes in History.");
   });
 });
 
@@ -66,13 +84,14 @@ describe("History", () => {
   it("opens on this month, with a way to add past ones", () => {
     const text = textOf(renderToStaticMarkup(<HistoryTab state={stateWith({ log: [bought(WED, "coffee", 5), bought(WED, "coffee", 6)] })} {...props} />));
     expect(text).toContain("January 2027");
-    expect(text).toContain("Spent so far $11");
+    expect(text).toContain("In $0 Spent $11 Saved $0 Left over -$11");
     expect(text).toContain("Top repeat purchases Coffee 2 times $11");
     expect(text).toContain("Add a past month");
   });
   it("lets typed months be edited or deleted, but not logged ones", () => {
     const typed = month({ history }, "2026-11");
-    expect(typed).toContain("Spent $300");
+    expect(typed).toContain("In – Spent $300 Saved $0 Left over – No income added for this month.");
+    expect(month({ history: [{ ...history[0], income: { pay: 800 } }] }, "2026-11")).toContain("In $800 Spent $300 Saved $0 Left over $500 In Pay $800");
     expect(typed).toContain("Groceries $300 of $260 $40 over");
     expect(typed).toContain("Edit totals Delete");
     expect(month({ log: [bought(WED, "coffee", 5)] }, "2027-01", false)).not.toContain("Delete");
@@ -83,6 +102,7 @@ describe("History", () => {
     expect(html.match(/<button[^>]*aria-label="\w+ 2026,/g)).toHaveLength(12);
     expect(html).toContain('aria-label="November 2026, $300 spent, $0 saved"');
     expect(html).toContain('aria-label="March 2026, nothing added"');
+    expect(textOf(html)).toContain("2 months have no income added, so Left over leaves them out.");
     expect(textOf(html)).toContain("Average spent 2 finished months $200 Average saved $0 Most spent November 2026 $300 Least spent December 2026 $100");
   });
   it("asks for one total per category, starting from what's known", () => {
@@ -90,7 +110,7 @@ describe("History", () => {
     expect(textOf(html)).toContain("Edit November 2026");
     expect(html).toContain('value="300"');
     const blank = textOf(renderToStaticMarkup(<PastMonthForm state={stateWith()} {...props} first="2026-12" onClose={nothing} />));
-    for (const label of ["Add a past month", "December 2026", "Rent", "Groceries", "Eating out", "Fun", "Shopping", "Other"]) expect(blank).toContain(label);
+    for (const label of ["Add a past month", "December 2026", "Money in Pay", "Other income Money out Rent", "Groceries", "Eating out", "Fun", "Shopping", "Other"]) expect(blank).toContain(label);
   });
 });
 

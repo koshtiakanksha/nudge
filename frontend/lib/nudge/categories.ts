@@ -17,9 +17,13 @@ export const isBudget = (category: Category) => category.type === "spending" && 
 /** These come out of the plan, so changing one changes what's safe to spend. */
 export const affectsPlan = (category: Category) => category.type === "saving" || isAutomatic(category);
 
-const PER_YEAR: Record<Per, number> = { week: 52, biweekly: 26, month: 12 };
+/** Income that's still expected. */
+export const activeIncomes = (state: NudgeState) => state.incomes.filter((i) => !i.removed);
+
+const PER_YEAR: Record<Per, number> = { week: 52, biweekly: 26, month: 12, once: 0 };
 export const perWeek = (category: Category) => (category.per === "week" ? category.amount : (category.amount * PER_YEAR[category.per]) / 52);
-export const perMonth = (category: Category) => (category.per === "month" ? category.amount : add((category.amount * PER_YEAR[category.per]) / 12));
+/** For something that happens once, all of it. */
+export const perMonth = (category: Category) => (category.per === "month" || category.per === "once" ? category.amount : add((category.amount * PER_YEAR[category.per]) / 12));
 
 /** What a logged item counts as once it's in this category. */
 export function kindIn(category: Category | undefined, kind: LogItem["kind"]): LogItem["kind"] {

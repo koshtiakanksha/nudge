@@ -1,4 +1,4 @@
-/** Reads short notes like "walmart 37", "+25 venmo" and "concert 90 in March". */
+/** Reads short notes like "walmart 37" and "+25 venmo". */
 import { addDays } from "../runway";
 import { loggable } from "./categories";
 import { isDate, weekday } from "./dates";
@@ -40,8 +40,8 @@ function takeAmount(words: string[]): { amount: number; rest: string[] } | null 
   return null;
 }
 
-/** Finds "dec 20" or, if allowed, "december" alone. Day numbers count only if an amount is still left over. */
-function takeMonth(words: string[], monthAlone: boolean): { month: number; day: number | null; rest: string[] } | null {
+/** Finds "dec 20". Day numbers count only if an amount is still left over. */
+function takeMonth(words: string[]): { month: number; day: number; rest: string[] } | null {
   for (let i = 0; i < words.length; i++) {
     const month = MONTHS.findIndex((names) => names.includes(words[i]));
     if (month < 0) continue;
@@ -50,7 +50,6 @@ function takeMonth(words: string[], monthAlone: boolean): { month: number; day: 
     if (day && Number(day[1]) >= 1 && Number(day[1]) <= 31 && takeAmount(afterDay)) {
       return { month, day: Number(day[1]), rest: afterDay };
     }
-    if (monthAlone) return { month, day: null, rest: [...words.slice(0, i), ...words.slice(i + 1)] };
   }
   return null;
 }
@@ -80,11 +79,11 @@ export function parsePurchase(input: string, today: string): Purchase | { error:
   // The $ makes it the amount, whatever other numbers there are.
   if (plus >= 0) words[plus] = `$${words[plus].replace(/^\+\$?/, "")}`;
 
-  const found = takeMonth(words, false);
+  const found = takeMonth(words);
   if (found) {
     const year = Number(today.slice(0, 4));
     const match = [year, year - 1]
-      .map((y) => dateIn(y, found.month, found.day!))
+      .map((y) => dateIn(y, found.month, found.day))
       .find((d) => isDate(d) && d <= today && d >= addDays(today, -OLDEST_DAYS));
     if (!match) return { error: `Use a date from the last ${OLDEST_DAYS} days` };
     words = found.rest;
@@ -219,36 +218,4 @@ export function usedBefore(state: NudgeState, text: string): string[] {
     times.set(item.category, (times.get(item.category) ?? 0) + 1);
   }
   return Array.from(times).sort((a, b) => b[1] - a[1]).map(([id]) => id);
-}
-
-// --- Coming up ------------------------------------------------------------------
-
-export interface ComingUpGuess {
-  name: string;
-  amount: number | null;
-  date: string | null;
-  direction: "in" | "out";
-}
-
-/** Fills in the Coming up form. Everything here is a guess the user can change. */
-export function guessComingUp(input: string, today: string): ComingUpGuess {
-  const words = wordsOf(input);
-  const text = words.join(" ");
-  const moneyIn = /\b(got|earn|earned|refund|bonus|sell|sold|job|paid me|gift from)\b/.test(text);
-
-  const found = takeMonth(words, true);
-  let date: string | null = null;
-  if (found) {
-    const year = Number(today.slice(0, 4));
-    const lastDay = (y: number) => new Date(Date.UTC(y, found.month + 1, 0)).getUTCDate();
-    const inYear = (y: number) => dateIn(y, found.month, Math.min(found.day ?? 15, lastDay(y)));
-    // "In December" on December 22 still means this December.
-    const thisMonth = found.day === null && found.month === Number(today.slice(5, 7)) - 1;
-    date = inYear(year);
-    if (date < today) date = thisMonth ? dateIn(year, found.month, lastDay(year)) : inYear(year + 1);
-  }
-  const left = found ? found.rest : words;
-  const taken = takeAmount(left);
-  const name = (taken?.rest ?? left).filter((word) => !FILLER.has(word)).join(" ");
-  return { name: name.charAt(0).toUpperCase() + name.slice(1), amount: taken?.amount ?? null, date, direction: moneyIn ? "in" : "out" };
 }

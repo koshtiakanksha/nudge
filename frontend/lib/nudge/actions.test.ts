@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { addPlan, answerPlanned, bankMoney, deleteLogItem, editLogItem, logIncome, logPurchase, logUnsorted, matchBank, removeCategory, saveCategory, setBankMoney, setCardOwed, sortItem, toSort } from "./actions";
+import { addGoal, addIncome, answerGoal, bankMoney, deleteLogItem, editLogItem, logIncome, logPurchase, logUnsorted, matchBank, removeCategory, removeIncome, saveCategory, setBankMoney, setCardOwed, sortItem, toSort } from "./actions";
 import { bought, stateWith, WED } from "./fixtures";
 import { categoryFor } from "./quick-add";
 import { categoryUse } from "./insights";
-import { catchUp, makeBill } from "./schedule";
+import { activeCategories, activeIncomes } from "./categories";
+import { forecast } from "./forecast";
+import { catchUp, makeBill, makeRepeating } from "./schedule";
 import { replanWeek, thisWeek } from "./week";
 import { budgetWeek } from "./week-view";
 
@@ -246,21 +248,75 @@ describe("a bill that varies", () => {
 });
 
 describe("Did this happen?", () => {
-  const trip = { id: "t", name: "Trip", amount: 400, direction: "out" as const, date: WED };
-  const state = addPlan(stateWith(), trip, WED);
+  const state = addGoal(stateWith(), { id: "t", name: "Trip", amount: 400, date: WED }, WED);
   it("yes takes the money without it counting as everyday spending", () => {
-    const after = answerPlanned(state, "plans", "t", true, WED);
-    expect(after).toMatchObject({ balance: 2600, plans: [] });
+    const after = answerGoal(state, "t", true, WED);
+    expect(after).toMatchObject({ balance: 2600, goals: [] });
     expect(thisWeek(after, WED)).toMatchObject({ spent: 0, planned: thisWeek(state, WED).planned });
     expect(deleteLogItem(after, after.log[0].id, WED).balance).toBe(3000);
   });
   it("no frees the money", () => {
-    const after = answerPlanned(state, "plans", "t", false, WED);
+    const after = answerGoal(state, "t", false, WED);
     expect(after.balance).toBe(3000);
     expect(thisWeek(after, WED).planned).toBeGreaterThan(thisWeek(state, WED).planned);
   });
-  it("yes adds money that came in", () => {
-    const refund = addPlan(stateWith(), { ...trip, direction: "in" }, WED);
-    expect(answerPlanned(refund, "plans", "t", true, WED).balance).toBe(3400);
+});
+
+describe("one time", () => {
+  const start = replanWeek(stateWith(), WED);
+  const grant = (next: string) => addIncome(start, makeRepeating("g", "Grant", 500, "once", next), WED);
+  const laptop = (next: string) => saveCategory(start, makeBill("lap", "Laptop", 900, "once", next), WED);
+  const planned = (state: typeof start) => thisWeek(state, WED).planned;
+
+  it("in the future is part of the plan, and the balance waits", () => {
+    expect(grant("2027-02-10")).toMatchObject({ balance: 3000, log: [] });
+    expect(planned(grant("2027-02-10"))).toBeGreaterThan(planned(start));
+    expect(laptop("2027-02-10")).toMatchObject({ balance: 3000, log: [] });
+    expect(planned(laptop("2027-02-10"))).toBeLessThan(planned(start));
+  });
+  it("in the past only goes in History", () => {
+    for (const after of [grant("2026-11-03"), laptop("2026-11-03"), laptop("2027-01-05")]) {
+      expect(after.balance).toBe(3000);
+      expect(after.week).toEqual(start.week);
+      expect(thisWeek(after, WED)).toEqual(thisWeek(start, WED));
+      expect(budgetWeek(after, WED)).toEqual(budgetWeek(start, WED));
+      expect(forecast(after, WED)).toEqual(forecast(start, WED));
+      expect(after.log).toHaveLength(1);
+    }
+  });
+  it("in the past can be corrected or deleted, still without touching the balance", () => {
+    const after = laptop("2027-01-05"); // after setup, so only the flag protects the balance
+    const [item] = after.log;
+    expect(editLogItem(after, item.id, { ...item, amount: 850 }, WED)).toMatchObject({ balance: 3000, week: start.week, log: [{ amount: 850, historyOnly: true }] });
+    expect(deleteLogItem(after, item.id, WED)).toMatchObject({ balance: 3000, week: start.week, log: [] });
+  });
+  it("today changes the balance now", () => {
+    expect(grant(WED)).toMatchObject({ balance: 3500, log: [{ kind: "income", source: "g" }] });
+    expect(laptop(WED)).toMatchObject({ balance: 2100, log: [{ kind: "bill", category: "lap" }] });
+    expect(activeCategories(laptop(WED)).map((c) => c.id)).not.toContain("lap");
+  });
+  it("happens once, then leaves the list", () => {
+    const both = saveCategory(grant("2027-02-10"), makeBill("lap", "Laptop", 900, "once", "2027-02-11"), WED);
+    const after = catchUp(both, "2027-05-01").state;
+    expect(after.log.filter((l) => l.source === "g").map((l) => [l.date, l.amount])).toEqual([["2027-02-10", -500]]);
+    expect(after.log.filter((l) => l.category === "lap").map((l) => [l.date, l.amount])).toEqual([["2027-02-11", 900]]);
+    expect(activeIncomes(after).map((i) => i.id)).toEqual(["pay"]);
+    expect(catchUp(after, "2027-05-01").state).toBe(after);
+    expect(after.paydays).not.toContain("2027-02-10"); // a grant isn't a payday
+  });
+  it("can move to the past while it's still waiting", () => {
+    const after = saveCategory(laptop("2027-02-10"), makeBill("lap", "Laptop", 900, "once", "2026-12-20"), WED);
+    expect(after.balance).toBe(3000);
+    expect(planned(after)).toBe(planned(start));
+    expect(after.log).toMatchObject([{ date: "2026-12-20", historyOnly: true }]);
+  });
+});
+
+describe("removeIncome", () => {
+  it("forgets one that never paid, and keeps one that did for History", () => {
+    expect(removeIncome(stateWith(), "pay", WED).incomes).toEqual([]);
+    const paid = removeIncome(catchUp(stateWith(), "2027-01-15").state, "pay", "2027-01-15");
+    expect(paid.incomes).toMatchObject([{ id: "pay", removed: true }]);
+    expect(catchUp(paid, "2027-03-01").filled.map((f) => f.name)).not.toContain("Pay");
   });
 });

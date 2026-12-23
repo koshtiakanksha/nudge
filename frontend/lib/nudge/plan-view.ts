@@ -1,12 +1,11 @@
 /** Wording and chart positions for the Plan tab. The maths lives in forecast.ts and week.ts. */
 import { addDays } from "../runway";
 import { daysBetween, earlier, shortDay, sundayOf } from "./dates";
-import { AVERAGE_SURPRISE, forecast, runwayAt, type Forecast } from "./forecast";
+import { AVERAGE_SURPRISE, runwayAt, type Forecast } from "./forecast";
 import { exactMoney, money } from "./money";
 import { planEnd, upcoming, type UpcomingEvent } from "./schedule";
-import type { Goal, NudgeState, PlannedItem } from "./state";
+import type { Goal, NudgeState } from "./state";
 import { laterWeeks, thisWeek } from "./week";
-import { addPlan } from "./actions";
 
 const TIGHT = 100;
 
@@ -78,21 +77,9 @@ export function dayText(f: Forecast, today: string, day: number): string {
   return `${day === 0 ? "Today" : shortDay(addDays(today, day))}: about ${money(f.line[day])}, likely ${range}`;
 }
 
-// --- Goals, Coming up and weeks ----------------------------------------------------
+// --- Goals and weeks ----------------------------------------------------
 
 export const setAsidePerWeek = (goal: Goal, today: string) => goal.amount / Math.max(1, daysBetween(today, goal.date) / 7);
-
-/** What a Coming up item would change, before it's added. */
-export function comingUpText(state: NudgeState, plan: PlannedItem, today: string): string {
-  const next = addPlan(state, plan, today);
-  const ends = (s: NudgeState) => balanceText(forecast(s, today)!.runway.endingBalance);
-  const left = (s: NudgeState) => {
-    const amount = thisWeek(s, today).left;
-    return amount < 0 ? `${money(Math.ceil(-amount))} over` : money(Math.floor(amount));
-  };
-  const week = left(state) === left(next) ? "This week's maximum stays the same." : `This week's maximum: ${left(state)} → ${left(next)}.`;
-  return `End of plan: ${ends(state)} → ${ends(next)}. ${week}`;
-}
 
 export interface WeekRow {
   label: string;

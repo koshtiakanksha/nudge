@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bought, stateWith, WED } from "./fixtures";
-import { categoryFor, guessComingUp, learn, nameToLearn, parsePurchase, recognize, slips, usedBefore } from "./quick-add";
+import { categoryFor, learn, nameToLearn, parsePurchase, recognize, slips, usedBefore } from "./quick-add";
 import type { Category } from "./state";
 import { BUILT_IN, squash, STORE_COUNT } from "./stores";
 
@@ -123,22 +123,5 @@ describe("usedBefore", () => {
   });
   it("has nothing for a bare amount", () => {
     expect(usedBefore(stateWith({ log: [bought(WED, "purchase", 5, "eat"), bought(WED, "purchase", 5, "fun")] }), "purchase")).toEqual([]);
-  });
-});
-
-describe("guessComingUp", () => {
-  it.each([
-    ["concert 90 in March", "Concert", 90, "2027-03-15", "out"],
-    ["concert 90 on march 20", "Concert", 90, "2027-03-20", "out"],
-    ["got 300 refund in Feb", "Got refund", 300, "2027-02-15", "in"],
-    ["get concert tickets 90", "Get concert tickets", 90, null, "out"],
-    ["market 40", "Market", 40, null, "out"],
-    ["trip in march", "Trip", null, "2027-03-15", "out"],
-  ])("reads %s", (input, name, amount, date, direction) => {
-    expect(guessComingUp(input, WED)).toEqual({ name, amount, date, direction });
-  });
-  it("keeps this month in this year, even late in the month", () => {
-    expect(guessComingUp("gifts 50 in december", "2026-12-22").date).toBe("2026-12-31");
-    expect(guessComingUp("gifts 50 in november", "2026-12-22").date).toBe("2027-11-15");
   });
 });
