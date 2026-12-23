@@ -125,6 +125,13 @@ export default function LoginPage() {
             ? "Already have an account? Sign in"
             : "New to Nudge? Create an account"}
         </button>
+
+        <p className="mt-6 text-xs text-slate text-center">
+          Nudge is an educational planning tool, not financial advice.{" "}
+          <a href="/privacy" className="text-moss hover:underline">
+            Privacy
+          </a>
+        </p>
       </div>
     </main>
   );
