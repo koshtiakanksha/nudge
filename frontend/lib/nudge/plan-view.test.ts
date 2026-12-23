@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { stateWith, WED } from "./fixtures";
 import { forecast } from "./forecast";
 import { balanceText, chart, dayText, planHeadline, roundUp, setAsidePerWeek, weekRows, comingUpText } from "./plan-view";
-import { makeRepeating } from "./schedule";
+import { makeBill } from "./schedule";
 import { ensureWeek } from "./week";
 
 const headline = (changes = {}) => {
@@ -87,7 +87,7 @@ describe("weekRows", () => {
     expect(rows[4].events).toBe("−$500 Rent");
   });
   it("warns when a week can't keep the cushion", () => {
-    const rows = weekRows(stateWith({ balance: 100, incomes: [], bills: [makeRepeating("r", "Rent", 500, "monthly", "2027-01-20")] }), WED, 8);
+    const rows = weekRows(stateWith({ balance: 100, incomes: [], bills: [makeBill("r", "Rent", 500, "month", "2027-01-20")] }), WED, 8);
     expect(rows[2]).toMatchObject({ amount: "$0", warning: expect.stringMatching(/short of your cushion by /) });
   });
 });

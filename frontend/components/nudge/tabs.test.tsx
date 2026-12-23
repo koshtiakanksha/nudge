@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { bought, stateWith, WED } from "@/lib/nudge/fixtures";
 import type { NudgeState } from "@/lib/nudge/state";
+import { makeBill } from "@/lib/nudge/schedule";
+import { CategoryForm } from "./categories";
 import { HistoryTab, Month, PastMonthForm, Year } from "./history-tab";
 import { PlanTab } from "./plan-tab";
 import { SetupTab } from "./setup-tab";
@@ -25,6 +27,24 @@ describe("credit card", () => {
   it("is only asked for in Match your bank if there is one", () => {
     expect(weekTab()).not.toContain("Card owed now");
     expect(weekTab({ cardOwed: 0 })).toContain("Card owed now");
+  });
+});
+
+describe("Categories in Setup", () => {
+  const invest = { id: "inv", name: "Investing", amount: 100, per: "month" as const, type: "saving" as const };
+  it("lists bills, budgets and saving together, with no separate bills", () => {
+    const text = textOf(setupTab({ categories: [makeBill("r", "Rent", 500, "month", "2027-02-01"), invest, ...stateWith({ bills: [] }).categories] }));
+    expect(text).toContain("Rent Pays itself Feb 1 $500 /month Investing Saving $100 /month Groceries Spending $60 /week");
+    expect(text).toContain("Money coming in");
+    expect(text).not.toMatch(/Bills that repeat|envelope/i);
+  });
+  it("starts from the saved values, and Other keeps its type", () => {
+    const form = (category: Parameters<typeof CategoryForm>[0]["category"]) =>
+      renderToStaticMarkup(<CategoryForm category={category} today={WED} update={nothing} say={nothing} close={nothing} />);
+    expect(form(invest)).toContain('<option value="saving" selected="">Saving</option>');
+    expect(textOf(form(null))).toContain("Due date (optional)");
+    const other = textOf(form(stateWith().categories.find((c) => c.id === "other")!));
+    expect(other).not.toMatch(/Type|Due date|Remove/);
   });
 });
 
@@ -60,35 +80,39 @@ describe("History", () => {
     const two = [...history, { month: "2026-12", totals: { eat: 100 } }];
     const html = renderToStaticMarkup(<Year state={stateWith({ history: two })} today={WED} year="2026" first="2026-11" move={nothing} onOpen={nothing} />);
     expect(html.match(/<button[^>]*aria-label="\w+ 2026,/g)).toHaveLength(12);
-    expect(html).toContain('aria-label="November 2026, $300"');
+    expect(html).toContain('aria-label="November 2026, $300 spent, $0 saved"');
     expect(html).toContain('aria-label="March 2026, nothing added"');
-    expect(textOf(html)).toContain("Monthly average 2 finished months $200 Biggest November 2026 $300 Smallest December 2026 $100");
+    expect(textOf(html)).toContain("Average spent 2 finished months $200 Average saved $0 Most spent November 2026 $300 Least spent December 2026 $100");
   });
-  it("asks for one total per envelope, starting from what's known", () => {
+  it("asks for one total per category, starting from what's known", () => {
     const html = renderToStaticMarkup(<PastMonthForm state={stateWith({ history })} {...props} first="2026-11" onClose={nothing} />);
     expect(textOf(html)).toContain("Edit November 2026");
     expect(html).toContain('value="300"');
     const blank = textOf(renderToStaticMarkup(<PastMonthForm state={stateWith()} {...props} first="2026-12" onClose={nothing} />));
-    for (const label of ["Add a past month", "December 2026", "Groceries", "Eating out", "Fun", "Shopping", "Other"]) expect(blank).toContain(label);
+    for (const label of ["Add a past month", "December 2026", "Rent", "Groceries", "Eating out", "Fun", "Shopping", "Other"]) expect(blank).toContain(label);
   });
 });
 
 describe("This week", () => {
-  it("leads with the envelope budget, then the safe maximum", () => {
+  it("leads with the category budget, then the safe maximum", () => {
     const text = weekTab({ log: [bought(WED, "coffee", 5)] });
-    expect(text).toMatch(/Left to spend this week \$148 of \$153 in envelopes · \$5 spent You could go up to \$\d+ and still keep your cushion\./);
+    expect(text).toMatch(/Left to spend this week \$148 of \$153 budget · \$5 spent You could go up to \$\d+ and still keep your cushion\./);
+  });
+  it("shows a bill that paid itself, so its real amount can be put in", () => {
+    const log = [bought(WED, "Rent", 500, "rent", "bill")];
+    expect(weekTab({ log })).toMatch(/Recent .*Rent.*Paid automatically/);
   });
   it("reminds you to back up only when it's due", () => {
     expect(weekTab({ lastBackup: "2026-12-30" })).not.toContain("Time for a backup");
     expect(weekTab({ lastBackup: "2026-12-29" })).toContain("Time for a backup Your last one was Dec 29.");
     expect(weekTab({ lastBackup: null, startedOn: "2026-12-01" })).toContain("You haven't made one yet.");
   });
-  it("offers amount, date and envelope when an item is tapped", () => {
+  it("offers amount, date and category when an item is tapped", () => {
     const item = bought(WED, "coffee", 5.5);
     const html = renderToStaticMarkup(<EditItem item={item} state={stateWith()} today={WED} update={nothing} say={nothing} close={nothing} />);
     expect(html).toContain('value="5.5"');
     expect(html).toContain(`value="${WED}"`);
     expect(html).toContain('<option value="eat" selected="">Eating out</option>');
-    expect(renderToStaticMarkup(<EditItem item={{ ...item, kind: "planned" }} state={stateWith()} today={WED} update={nothing} say={nothing} close={nothing} />)).not.toContain("Envelope");
+    expect(renderToStaticMarkup(<EditItem item={{ ...item, kind: "planned" }} state={stateWith()} today={WED} update={nothing} say={nothing} close={nothing} />)).not.toContain("Category");
   });
 });

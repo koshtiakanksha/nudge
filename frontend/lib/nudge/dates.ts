@@ -9,6 +9,7 @@ export const weekday = (date: string) => (((toDayNumber(date) + 3) % 7) + 7) % 7
 export const mondayOf = (date: string) => addDays(date, -weekday(date));
 export const sundayOf = (date: string) => addDays(date, 6 - weekday(date));
 export const monthStart = (date: string) => `${date.slice(0, 8)}01`;
+export const monthEnd = (date: string) => addDays(monthStart(addDays(monthStart(date), 31)), -1);
 
 export const earlier = (a: string, b: string) => (a < b ? a : b);
 export const later = (a: string, b: string) => (a > b ? a : b);

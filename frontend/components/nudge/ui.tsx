@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/format";
+import type { Per } from "@/lib/nudge/state";
 import { parseMoney } from "@/lib/student-plan";
 
 export const AMOUNT_ERROR = "Enter an amount like 120 or 120.50";
@@ -16,6 +17,18 @@ export function Card({ children, className }: { children: React.ReactNode; class
 
 export function Heading({ children }: { children: React.ReactNode }) {
   return <h2 className="mb-2 mt-6 font-display text-lg font-semibold">{children}</h2>;
+}
+
+export const PER_TEXT: Record<Per, string> = { week: "week", biweekly: "2 weeks", month: "month" };
+
+/** How much of an amount is used. Full and orange when it's over. */
+export function Meter({ used, of, over }: { used: number; of: number; over: boolean }) {
+  const share = over ? 1 : of > 0 ? Math.min(1, Math.max(0, used / of)) : 0;
+  return (
+    <div aria-hidden className="mt-1.5 h-2 overflow-hidden rounded-full bg-line">
+      <div className={cn("h-full rounded-full", over ? "bg-clay" : "bg-moss")} style={{ width: `${share * 100}%` }} />
+    </div>
+  );
 }
 
 export function Button({ primary, className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean }) {

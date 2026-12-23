@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { addEnvelope, addRepeating, bankMoney, editPlan, finishSetup, removeEnvelope, removeFromPlan, setBankMoney, setCardOwed, setEnvelopeLimit } from "@/lib/nudge/actions";
+import { addIncome, bankMoney, editPlan, finishSetup, removeFromPlan, setBankMoney, setCardOwed } from "@/lib/nudge/actions";
+import { isAutomatic } from "@/lib/nudge/categories";
 import { isDate, shortDay } from "@/lib/nudge/dates";
 import { saveFile } from "@/lib/nudge/device";
 import { exactMoney } from "@/lib/nudge/money";
 import { makeRepeating } from "@/lib/nudge/schedule";
-import { blankState, exportBackup, importBackup, newId, OTHER, type Frequency, type NudgeState, type RepeatingItem } from "@/lib/nudge/state";
+import { blankState, deleteOldCopy, exportBackup, importBackup, newId, type Frequency, type NudgeState, type RepeatingItem } from "@/lib/nudge/state";
 import { addDays } from "@/lib/runway";
 import { parseMoney } from "@/lib/student-plan";
+import { Categories } from "./categories";
 import { HomeScreenGuide } from "./home-screen-guide";
 import { AMOUNT_ERROR, Button, Card, Heading, RemoveButton, SavedAmount, SelectField, TextField } from "./ui";
 import type { Update } from "./use-nudge";
@@ -32,7 +34,7 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
   const [balanceEntered, setBalanceEntered] = useState(false);
   const [balanceMissing, setBalanceMissing] = useState(false);
   const entered = balanceEntered || state.setupDone || bankMoney(state) !== 0;
-  const hasData = entered || state.incomes.length + state.bills.length > 0;
+  const hasData = entered || state.incomes.length > 0 || state.categories.some(isAutomatic);
 
   const finish = () => {
     if (!entered) return setBalanceMissing(true);
@@ -43,7 +45,7 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
   return (
     <>
       <h1 className="font-display text-2xl font-semibold leading-tight">{state.setupDone ? "Setup" : "Set up once"}</h1>
-      <p className="mt-1 text-sm text-slate">Income and bills fill themselves in after this. No bank login.</p>
+      <p className="mt-1 text-sm text-slate">Income and due dates fill themselves in after this. No bank login.</p>
       {!state.setupDone && <HomeScreenGuide hasNumbers={hasData} />}
 
       <Card className="mt-4 grid grid-cols-2 gap-3">
@@ -67,47 +69,19 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
         />
         {state.cardOwed !== null && (
           <p className="col-span-2 text-sm text-slate">
-            Your credit card balance counts as already spent, so {exactMoney(state.balance)} is yours to plan with. Don&apos;t add card payments as a bill, or they count twice.
+            Your credit card balance counts as already spent, so {exactMoney(state.balance)} is yours to plan with. Don&apos;t add card payments as a category, or they count twice.
           </p>
         )}
       </Card>
 
       <Heading>Money coming in</Heading>
-      <RepeatingList items={state.incomes} empty="None yet. Add your paycheck or stipend below." onRemove={(id) => update((s, day) => removeFromPlan(s, "incomes", id, day))} />
+      <RepeatingList items={state.incomes} empty="None yet. Add your paycheck or stipend." onRemove={(id) => update((s, day) => removeFromPlan(s, "incomes", id, day))} />
 
-      <Heading>Bills that repeat</Heading>
-      <RepeatingList items={state.bills} empty="None yet. Add rent, phone and subscriptions below." onRemove={(id) => update((s, day) => removeFromPlan(s, "bills", id, day))} />
+      <AddIncome today={today} update={update} say={say} />
 
-      <AddRepeating today={today} update={update} say={say} />
-
-      <Heading>Envelopes</Heading>
-      <p className="mb-2 text-sm text-slate">Limits for everyday spending. Rent and bills go above.</p>
-      <Card className="py-1">
-        <ul className="divide-y divide-line">
-          {state.envelopes.map((envelope) => (
-            <li key={envelope.id} className="flex items-center gap-1.5 py-2">
-              <span className="min-w-0 flex-1 break-words font-medium">{envelope.name}</span>
-              <span className="text-slate">$</span>
-              <div className="w-16 sm:w-20">
-                <SavedAmount label={`${envelope.name} limit`} hideLabel value={envelope.limit} onSave={(limit) => update((s) => setEnvelopeLimit(s, envelope.id, limit))} />
-              </div>
-              <span className="w-12 text-sm text-slate">/{envelope.per}</span>
-              {envelope.id === OTHER ? (
-                <span className="-mr-3 w-11 shrink-0" />
-              ) : (
-                <RemoveButton
-                  label={envelope.name}
-                  onClick={() => {
-                    update((s) => removeEnvelope(s, envelope.id));
-                    say(`Removed ${envelope.name}. Its purchases move to Other.`);
-                  }}
-                />
-              )}
-            </li>
-          ))}
-        </ul>
-      </Card>
-      <AddEnvelope update={update} />
+      <Heading>Categories</Heading>
+      <p className="mb-2 text-sm text-slate">Everything you pay for or put aside: rent, groceries, investing.</p>
+      <Categories state={state} today={today} update={update} say={say} />
 
       {!state.setupDone && (
         <>
@@ -148,6 +122,7 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
         onClick={() => {
           if (!window.confirm("Delete everything and start over? This can't be undone.")) return;
           setBalanceEntered(false);
+          deleteOldCopy();
           replace(blankState(today));
           window.scrollTo(0, 0);
         }}
@@ -209,8 +184,8 @@ function RepeatingList({ items, empty, onRemove }: { items: RepeatingItem[]; emp
   );
 }
 
-function AddRepeating({ today, update, say }: { today: string; update: Update; say: (message: string) => void }) {
-  const blank = { name: "", amount: "", list: "bills" as "bills" | "incomes", frequency: "monthly" as Frequency, next: "" };
+function AddIncome({ today, update, say }: { today: string; update: Update; say: (message: string) => void }) {
+  const blank = { name: "", amount: "", frequency: "biweekly" as Frequency, next: "" };
   const [form, setForm] = useState(blank);
   const [tried, setTried] = useState(false);
   const amount = parseMoney(form.amount);
@@ -225,7 +200,7 @@ function AddRepeating({ today, update, say }: { today: string; update: Update; s
     event.preventDefault();
     if (!amount || errors.name || errors.next) return setTried(true);
     const name = form.name.trim();
-    update((s, day) => addRepeating(s, form.list, makeRepeating(newId(), name, amount, form.frequency, form.next), day));
+    update((s, day) => addIncome(s, makeRepeating(newId(), name, amount, form.frequency, form.next), day));
     say(`Added ${name}. It fills itself in from now on.`);
     setForm(blank);
     setTried(false);
@@ -233,50 +208,17 @@ function AddRepeating({ today, update, say }: { today: string; update: Update; s
 
   return (
     <Card className="mt-3">
-      <form onSubmit={add} noValidate>
-        <h3 className="font-medium">Add income or a bill</h3>
+      <form onSubmit={add} noValidate aria-label="Add income">
+        <h3 className="font-medium">Add income</h3>
         <div className="mt-2 grid grid-cols-2 gap-3">
-          <SelectField label="Type" value={form.list} options={{ bills: "Bill", incomes: "Income" }} onChange={(list) => setForm({ ...form, list })} />
-          <TextField label="Name" placeholder={form.list === "bills" ? "Rent" : "Paycheck"} value={form.name} error={show(errors.name)} onChange={(name) => setForm({ ...form, name })} />
+          <TextField label="Name" placeholder="Paycheck" value={form.name} error={show(errors.name)} onChange={(name) => setForm({ ...form, name })} />
           <TextField label="Amount" inputMode="decimal" maxLength={14} placeholder="0" value={form.amount} error={show(errors.amount)} onChange={(value) => setForm({ ...form, amount: value })} />
           <SelectField label="How often" value={form.frequency} options={FREQUENCY} onChange={(frequency) => setForm({ ...form, frequency })} />
           <TextField label="Next date" type="date" min={addDays(today, 1)} max={addDays(today, MAX_DAYS)} value={form.next} error={show(errors.next)} onChange={(next) => setForm({ ...form, next })} />
-          <Button type="submit" className="mt-6">
-            Add
-          </Button>
         </div>
-      </form>
-    </Card>
-  );
-}
-
-function AddEnvelope({ update }: { update: Update }) {
-  const blank = { name: "", limit: "", per: "week" as "week" | "month" };
-  const [form, setForm] = useState(blank);
-  const [tried, setTried] = useState(false);
-  const limit = parseMoney(form.limit);
-
-  const add = (event: React.FormEvent) => {
-    event.preventDefault();
-    const name = form.name.trim();
-    if (!name || limit === null) return setTried(true);
-    update((s) => addEnvelope(s, { id: newId(), name, limit, per: form.per }));
-    setForm(blank);
-    setTried(false);
-  };
-
-  return (
-    <Card className="mt-3">
-      <form onSubmit={add} noValidate>
-        <h3 className="font-medium">Add an envelope</h3>
-        <div className="mt-2 grid grid-cols-2 gap-3">
-          <TextField label="Name" placeholder="Transport" value={form.name} error={tried && !form.name.trim() ? "Add a name." : null} onChange={(name) => setForm({ ...form, name })} />
-          <TextField label="Limit" inputMode="decimal" maxLength={14} placeholder="0" value={form.limit} error={tried && limit === null ? AMOUNT_ERROR : null} onChange={(value) => setForm({ ...form, limit: value })} />
-          <SelectField label="Per" value={form.per} options={{ week: "Week", month: "Month" }} onChange={(per) => setForm({ ...form, per })} />
-          <Button type="submit" className="mt-6">
-            Add
-          </Button>
-        </div>
+        <Button type="submit" className="mt-3 w-full">
+          Add income
+        </Button>
       </form>
     </Card>
   );

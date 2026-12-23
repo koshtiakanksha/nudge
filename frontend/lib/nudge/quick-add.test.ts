@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { stateWith, WED } from "./fixtures";
-import { envelopeFor, guessComingUp, parsePurchase, wordToCorrect, wordToLearn } from "./quick-add";
+import { categoryFor, guessComingUp, parsePurchase, wordToCorrect, wordToLearn } from "./quick-add";
 
 describe("parsePurchase", () => {
   it.each([
@@ -46,14 +46,14 @@ describe("parsePurchase", () => {
 
 describe("learned words", () => {
   const state = stateWith({ learned: { walmart: "groc", "mcdonalds": "eat", old: "removed" } });
-  it("finds the envelope from any word", () => {
-    expect(envelopeFor(state, "big walmart run")).toBe("groc");
-    expect(envelopeFor(state, "mcdonald's")).toBe("eat");
+  it("finds the category from any word", () => {
+    expect(categoryFor(state, "big walmart run")).toBe("groc");
+    expect(categoryFor(state, "mcdonald's")).toBe("eat");
   });
   it("asks when it doesn't know", () => {
-    for (const text of ["boots", "constructor", "old"]) expect(envelopeFor(state, text)).toBeNull();
+    for (const text of ["boots", "constructor", "old"]) expect(categoryFor(state, text)).toBeNull();
   });
-  it("corrects the word that chose the envelope", () => {
+  it("corrects the word that chose the category", () => {
     expect(wordToCorrect(state, "big walmart run")).toBe("walmart");
     expect(wordToCorrect(state, "boots sale")).toBe("boots");
   });

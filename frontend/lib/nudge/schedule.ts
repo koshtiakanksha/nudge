@@ -1,15 +1,16 @@
-/** Repeating income and bills, and what's still to come. */
+/** Income and categories that repeat, and what's still to come. */
 import { addDays, expandRepeatingEvents } from "../runway";
-import { earlier, later } from "./dates";
+import { activeCategories, isAutomatic } from "./categories";
+import { earlier, later, mondayOf, monthEnd, monthStart, sundayOf } from "./dates";
 import { add } from "./money";
-import type { Frequency, Goal, NudgeState, PlannedItem, RepeatingItem } from "./state";
+import { newId, type Category, type Frequency, type Goal, type LogItem, type NudgeState, type Per, type PlannedItem, type RepeatingItem } from "./state";
 
 /** Positive amounts are money in, negative are money out. */
 export interface UpcomingEvent {
   date: string;
   amount: number;
   name: string;
-  kind: "income" | "bill" | "goal" | "plan";
+  kind: "income" | "bill" | "saving" | "goal" | "plan";
 }
 
 const MAX_DAYS = 731;
@@ -19,14 +20,23 @@ export function makeRepeating(id: string, name: string, amount: number, frequenc
   return { id, name, amount, frequency, next, ...(frequency === "monthly" ? { dayOfMonth: Number(next.slice(8)) } : {}) };
 }
 
-function datesOf(item: RepeatingItem, from: string, to: string): string[] {
+/** A category that pays itself. */
+export function makeBill(id: string, name: string, amount: number, per: Per, next: string, type: Category["type"] = "spending"): Category {
+  return { id, name, amount, per, type, next, ...(per === "month" ? { dayOfMonth: Number(next.slice(8)) } : {}) };
+}
+
+type Repeats = Pick<RepeatingItem, "amount" | "next" | "dayOfMonth"> & ({ frequency: Frequency } | { per: Per });
+const FREQUENCY: Record<Per, Frequency> = { week: "weekly", biweekly: "biweekly", month: "monthly" };
+
+function datesOf(item: Repeats, from: string, to: string): string[] {
   if (to < from) return [];
-  const event = { amount: item.amount, frequency: item.frequency, firstDate: item.next, dayOfMonth: item.dayOfMonth };
+  const frequency = "per" in item ? FREQUENCY[item.per] : item.frequency;
+  const event = { amount: item.amount, frequency, firstDate: item.next, dayOfMonth: item.dayOfMonth };
   return expandRepeatingEvents([event], from, to).map((e) => e.date);
 }
 
 /** The first time it happens after a given day. */
-export function nextAfter(item: RepeatingItem, day: string): string {
+export function nextAfter(item: Repeats, day: string): string {
   const from = later(addDays(day, 1), item.next);
   return datesOf(item, from, addDays(from, 31))[0];
 }
@@ -37,24 +47,46 @@ export interface Filled {
   date: string;
 }
 
-/** Moves income and bills dated up to today into the balance. Running it again does nothing. */
+const dated = (state: NudgeState) => activeCategories(state).filter(isAutomatic) as (Category & { next: string })[];
+
+/**
+ * Moves income and due categories dated up to today into the balance. Each
+ * payment is logged, so its real amount can be put in later. Running it again
+ * does nothing.
+ */
 export function catchUp(state: NudgeState, today: string): { state: NudgeState; filled: Filled[] } {
   const filled: Filled[] = [];
   const paydays = [...state.paydays];
-  const settle = (items: RepeatingItem[], sign: 1 | -1) =>
-    items.map((item) => {
-      if (item.next > today) return item;
-      for (const date of datesOf(item, item.next, today)) {
-        filled.push({ name: item.name, amount: sign * item.amount, date });
-        if (sign === 1) paydays.push(date);
-      }
-      return { ...item, next: nextAfter(item, today) };
-    });
-  const incomes = settle(state.incomes, 1);
-  const bills = settle(state.bills, -1);
+  const incomes = state.incomes.map((item) => {
+    if (item.next > today) return item;
+    for (const date of datesOf(item, item.next, today)) {
+      filled.push({ name: item.name, amount: item.amount, date });
+      paydays.push(date);
+    }
+    return { ...item, next: nextAfter(item, today) };
+  });
+  const paid: LogItem[] = [];
+  const due = new Map<string, string>();
+  for (const item of dated(state)) {
+    if (item.next > today) continue;
+    for (const date of datesOf(item, item.next, today)) {
+      filled.push({ name: item.name, amount: -item.amount, date });
+      paid.push({ id: newId(), date, text: item.name, amount: item.amount, category: item.id, kind: "bill" });
+    }
+    due.set(item.id, nextAfter(item, today));
+  }
   if (filled.length === 0) return { state, filled };
-  const balance = add(state.balance, ...filled.map((f) => f.amount));
-  return { state: { ...state, incomes, bills, balance, paydays: paydays.sort().slice(-KEEP_PAYDAYS) }, filled };
+  return {
+    state: {
+      ...state,
+      incomes,
+      categories: state.categories.map((c) => (due.has(c.id) ? { ...c, next: due.get(c.id) } : c)),
+      log: [...state.log, ...paid],
+      balance: add(state.balance, ...filled.map((f) => f.amount)),
+      paydays: paydays.sort().slice(-KEEP_PAYDAYS),
+    },
+    filled,
+  };
 }
 
 /** The last day to plan for: two years ahead at most. */
@@ -63,6 +95,28 @@ export const planEnd = (state: NudgeState, today: string) => earlier(state.end, 
 /** Goals and Coming up items whose date has come, waiting for "Did this happen?". */
 export function awaitingAnswer(state: NudgeState, today: string): { goals: Goal[]; plans: PlannedItem[] } {
   return { goals: state.goals.filter((g) => g.date <= today), plans: state.plans.filter((p) => p.date <= today) };
+}
+
+/** Paid into a category between two days, both included. */
+export const paidInto = (state: NudgeState, id: string, from: string, to: string) =>
+  add(...state.log.filter((l) => l.category === id && l.kind !== "planned" && l.kind !== "income" && l.date >= from && l.date <= to).map((l) => l.amount));
+
+/**
+ * Saving without a due date is set aside by the end of each week or month, less
+ * what's already been put in, so it doesn't look free to spend.
+ */
+function savingToCome(state: NudgeState, today: string, end: string): UpcomingEvent[] {
+  const events: UpcomingEvent[] = [];
+  for (const item of activeCategories(state)) {
+    if (item.type !== "saving" || isAutomatic(item)) continue;
+    const [start, last] = item.per === "month" ? [monthStart, monthEnd] : [mondayOf, sundayOf];
+    let left = Math.max(0, add(item.amount, -paidInto(state, item.id, start(today), today)));
+    for (let date = last(today); date <= end; date = last(addDays(date, 1))) {
+      if (left > 0) events.push({ date, amount: -left, name: item.name, kind: "saving" });
+      left = item.amount;
+    }
+  }
+  return events;
 }
 
 /**
@@ -78,9 +132,10 @@ export function upcoming(state: NudgeState, today: string): UpcomingEvent[] {
   for (const item of state.incomes) {
     for (const date of datesOf(item, tomorrow, end)) events.push({ date, amount: item.amount, name: item.name, kind: "income" });
   }
-  for (const item of state.bills) {
-    for (const date of datesOf(item, tomorrow, end)) events.push({ date, amount: -item.amount, name: item.name, kind: "bill" });
+  for (const item of dated(state)) {
+    for (const date of datesOf(item, tomorrow, end)) events.push({ date, amount: -item.amount, name: item.name, kind: item.type === "saving" ? "saving" : "bill" });
   }
+  events.push(...savingToCome(state, today, end));
   for (const goal of state.goals) {
     events.push({ date: later(goal.date, today), amount: -goal.amount, name: goal.name, kind: "goal" });
   }

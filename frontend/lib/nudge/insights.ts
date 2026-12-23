@@ -1,10 +1,11 @@
 /** Patterns in the user's own log. */
 import { addDays } from "../runway";
+import { activeCategories, isAutomatic, loggable } from "./categories";
 import { daysBetween, monthStart, mondayOf, weekday } from "./dates";
-import { actualPerWeek, envelopesPerWeek, loggedDays } from "./forecast";
+import { actualPerWeek, budgetPerWeek, loggedDays } from "./forecast";
 import { add, money } from "./money";
-import { makeRepeating, nextAfter } from "./schedule";
-import { isEveryday, newId, type Envelope, type LogItem, type NudgeState, type RepeatingItem } from "./state";
+import { makeBill, nextAfter, paidInto } from "./schedule";
+import { isEveryday, newId, type Category, type LogItem, type NudgeState } from "./state";
 import { spentBetween } from "./week";
 
 const MIN_PURCHASES = 6;
@@ -13,8 +14,8 @@ const MIN_DAYS = 7;
 export interface Insight {
   kind: "early" | "top" | "repeat" | "weekend" | "payday" | "monthly" | "pace";
   text: string;
-  /** For "monthly": the bill to offer. `key` is what to dismiss if the answer is no. */
-  bill?: { key: string; item: RepeatingItem };
+  /** For "monthly": the category to offer. `key` is what to dismiss if the answer is no. */
+  offer?: { key: string; category: Category };
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -26,11 +27,11 @@ function groupBy(items: LogItem[], key: (item: LogItem) => string): [string, Log
   return Array.from(groups);
 }
 
-export function envelopeUse(state: NudgeState, today: string): { envelope: Envelope; used: number; over: number }[] {
-  return state.envelopes.map((envelope) => {
-    const from = envelope.per === "week" ? mondayOf(today) : monthStart(today);
-    const used = total(state.log.filter((l) => isEveryday(l) && l.envelope === envelope.id && l.date >= from && l.date <= today));
-    return { envelope, used, over: Math.max(0, add(used, -envelope.limit)) };
+/** This week's or month's use of each category that's logged by hand. */
+export function categoryUse(state: NudgeState, today: string): { category: Category; used: number; over: number }[] {
+  return loggable(state).map((category) => {
+    const used = paidInto(state, category.id, category.per === "month" ? monthStart(today) : mondayOf(today), today);
+    return { category, used, over: Math.max(0, add(used, -category.amount)) };
   });
 }
 
@@ -47,9 +48,9 @@ export function insights(state: NudgeState, today: string): Insight[] {
   const recent = log.filter((l) => l.date > addDays(today, -30) && l.date <= today);
   const typed = recent.filter((l) => l.kind !== "match");
 
-  const [top] = groupBy(recent, (l) => l.envelope).sort((a, b) => total(b[1]) - total(a[1]));
+  const [top] = groupBy(recent, (l) => l.category).sort((a, b) => total(b[1]) - total(a[1]));
   if (top) {
-    const name = state.envelopes.find((e) => e.id === top[0])?.name ?? "Other";
+    const name = state.categories.find((e) => e.id === top[0])?.name ?? "Other";
     const share = Math.round((total(top[1]) / total(recent)) * 100);
     found.push({ kind: "top", text: `${name} is ${share}% of your spending in the last 30 days (${money(total(top[1]))}).` });
   }
@@ -90,23 +91,23 @@ export function insights(state: NudgeState, today: string): Insight[] {
   }
 
   for (const [key, items] of groupBy(log.filter((l) => l.kind !== "match"), (l) => l.text)) {
-    if (key === "purchase" || items.length < 2 || state.dismissed.includes(key) || state.bills.some((b) => b.name.toLowerCase() === key)) continue;
+    if (key === "purchase" || items.length < 2 || state.dismissed.includes(key) || activeCategories(state).some((c) => isAutomatic(c) && c.name.toLowerCase() === key)) continue;
     const [before, last] = [...items].sort((a, b) => a.date.localeCompare(b.date)).slice(-2);
     const gap = daysBetween(before.date, last.date);
     const similar = Math.abs(before.amount - last.amount) <= Math.max(1, before.amount * 0.1);
     if (gap < 26 || gap > 35 || !similar || daysBetween(last.date, today) > 35) continue;
     // Built from the last charge, so one on the 31st keeps that day.
-    const item = makeRepeating(newId(), capital(key), last.amount, "monthly", last.date);
+    const category = makeBill(newId(), capital(key), last.amount, "month", last.date);
     found.push({
       kind: "monthly",
-      text: `${capital(key)} (${money(last.amount)}) looks monthly. Add it as a bill so it's planned for?`,
-      bill: { key, item: { ...item, next: nextAfter(item, today) } },
+      text: `${capital(key)} (${money(last.amount)}) looks monthly. Add it as a category that pays itself?`,
+      offer: { key, category: { ...category, next: nextAfter({ ...category, next: last.date }, today) } },
     });
   }
 
   const actual = actualPerWeek(state, today);
   if (actual !== null) {
-    found.push({ kind: "pace", text: `Your real pace is ${money(actual)}/week vs ${money(envelopesPerWeek(state))} in envelopes. The forecast uses the middle of the two.` });
+    found.push({ kind: "pace", text: `Your real pace is ${money(actual)}/week vs ${money(budgetPerWeek(state))} in your budget. The forecast uses the middle of the two.` });
   }
   return found;
 }

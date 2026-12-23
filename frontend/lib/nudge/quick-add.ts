@@ -1,5 +1,6 @@
 /** Reads short notes like "walmart 37", "+25 venmo" and "concert 90 in March". */
 import { addDays } from "../runway";
+import { loggable } from "./categories";
 import { isDate, weekday } from "./dates";
 import type { NudgeState } from "./state";
 
@@ -108,20 +109,20 @@ export function parsePurchase(input: string, today: string): Purchase | { error:
 
 const cleanWord = (word: string) => word.toLowerCase().replace(/[^a-z0-9-]/g, "");
 
-/** The first word with a remembered envelope. */
-function knownWord(state: NudgeState, text: string): { word: string; envelope: string } | null {
+/** The first word with a remembered category. */
+function knownWord(state: NudgeState, text: string): { word: string; category: string } | null {
   for (const word of text.split(" ").map(cleanWord)) {
     // An own-property check, because every object has a "constructor".
     const id = Object.prototype.hasOwnProperty.call(state.learned, word) ? state.learned[word] : null;
-    if (id && state.envelopes.some((e) => e.id === id)) return { word, envelope: id };
+    if (id && loggable(state).some((c) => c.id === id)) return { word, category: id };
   }
   return null;
 }
 
-/** The envelope this belongs in, or null if it has to be asked. */
-export const envelopeFor = (state: NudgeState, text: string) => knownWord(state, text)?.envelope ?? null;
+/** The category this belongs in, or null if it has to be asked. */
+export const categoryFor = (state: NudgeState, text: string) => knownWord(state, text)?.category ?? null;
 
-/** The word to change when an envelope is corrected: the one that chose it, or else the first. */
+/** The word to change when a category is corrected: the one that chose it, or else the first. */
 export const wordToCorrect = (state: NudgeState, text: string) => knownWord(state, text)?.word ?? wordToLearn(text);
 
 /** The word to remember an answer for, or null when there's nothing worth remembering. */
