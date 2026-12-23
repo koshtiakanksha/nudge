@@ -50,9 +50,12 @@ export function suggest(state: NudgeState, segment: Segment, name: string): stri
   return [...usedBefore(state, text), categoryFor(state, text)].find((id): id is string => id !== null && allowed.includes(id)) ?? null;
 }
 
+/** For someone who invests before they have a category for it. */
+export const newInvestments = (): Category => ({ id: newId(), name: "Investments", amount: 0, per: "month", type: "investing" });
+
 export function addEntry(state: NudgeState, entry: Entry, today: string): NudgeState {
   if (entry.segment === "invest" && !entry.category) {
-    const investments: Category = { id: newId(), name: "Investments", amount: 0, per: "month", type: "investing" };
+    const investments = newInvestments();
     return addEntry(saveCategory(state, investments, today), { ...entry, category: investments.id }, today);
   }
   const next = entry.repeat === "never" && entry.date <= today ? addNow(state, entry, today) : addToCome(state, entry, today);

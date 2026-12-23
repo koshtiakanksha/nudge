@@ -258,6 +258,20 @@ describe("the month", () => {
   });
 });
 
+it("a whole past month counts like entries everywhere, without touching the balance or plan", () => {
+  const before = state();
+  const next = savePastMonth(before, "2026-11", { groc: 240, eat: 60, inv: 100 }, { pay: 1000 });
+  expect({ ...next, history: [] }).toEqual(before);
+  expect(monthSpending(next, "2026-11")).toMatchObject({ earned: 1000, spent: 300, invested: 100, saved: 600 });
+  expect(whereItWent(next, "2026-11").map((p) => [p.name, p.share])).toEqual([["Groceries", 80], ["Eating out", 20]]);
+  expect(yearBars(next, "2026", WED).months[10]).toMatchObject({ earned: 1000, spent: 300, empty: false });
+  expect(notes(next, "2026-11", WED)[0].text).toBe("Groceries was the biggest part of it: $240, or 80% of spending.");
+  const edited = savePastMonth(next, "2026-11", { groc: 200 }, { pay: 1000 });
+  expect(edited.history).toHaveLength(1);
+  expect(monthSpending(edited, "2026-11")).toMatchObject({ spent: 200, saved: 800 });
+  expect(edited.balance).toBe(before.balance);
+});
+
 describe("recap", () => {
   const log = [bought("2026-12-10", "Pay", -1000, "other", "income"), bought("2026-12-11", "walmart", 200, "groc"), bought("2026-12-12", "tacos", 50), put("2026-12-20", 40)];
   const s = state({ log, investGoals: [{ from: "2026-12", amount: 100 }] });

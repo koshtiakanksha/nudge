@@ -15,6 +15,6 @@ it("says first that numbers stay in the browser, and keeps the database for the 
 });
 
 it("is linked from Settings", () => {
-  const html = renderToStaticMarkup(<SettingsScreen state={stateWith()} today={WED} canSave update={nothing} replace={nothing} say={nothing} />);
+  const html = renderToStaticMarkup(<SettingsScreen state={stateWith()} today={WED} canSave update={nothing} replace={nothing} say={nothing} onMonth={nothing} />);
   expect(html).toContain('href="/privacy"');
 });

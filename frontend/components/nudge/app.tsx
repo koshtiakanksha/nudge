@@ -118,8 +118,8 @@ export function NudgeApp() {
               {...lists}
               month={month}
               setMonth={setMonth}
-              onInvest={(amount) => {
-                setDraft({ segment: "invest", amount });
+              onAdd={(start) => {
+                setDraft(start);
                 open("add");
               }}
             />
@@ -136,7 +136,17 @@ export function NudgeApp() {
             />
           )}
           {started && lists && screen === "insights" && <InsightsScreen {...lists} month={month} setMonth={setMonth} onEntries={() => open("month")} />}
-          {started && lists && screen === "settings" && <SettingsScreen {...lists} canSave={canSave} replace={replace} />}
+          {started && lists && screen === "settings" && (
+            <SettingsScreen
+              {...lists}
+              canSave={canSave}
+              replace={replace}
+              onMonth={(saved) => {
+                setMonth(saved);
+                open("month");
+              }}
+            />
+          )}
         </main>
       </div>
 

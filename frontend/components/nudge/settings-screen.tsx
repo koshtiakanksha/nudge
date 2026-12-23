@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { bankMoney, changeStore, editPlan, finishSetup, forgetStore, setBankMoney, setBudget, setCardOwed, setInvestGoal } from "@/lib/nudge/actions";
 import { activeCategories, activeIncomes, isAutomatic, loggable } from "@/lib/nudge/categories";
 import { isDate, shortDay } from "@/lib/nudge/dates";
-import { monthOf } from "@/lib/nudge/history";
+import { monthName, monthOf, monthsToAdd } from "@/lib/nudge/history";
 import { investing } from "@/lib/nudge/invest";
 import { exactMoney } from "@/lib/nudge/money";
 import { blankState, deleteOldCopy, type NudgeState } from "@/lib/nudge/state";
@@ -17,6 +17,7 @@ import { Goals } from "./goals";
 import { HomeScreenGuide } from "./home-screen-guide";
 import { Repeats, type ListProps } from "./repeats";
 import { Button, Card, SavedAmount, SelectField, TextButton, TextField } from "./ui";
+import { TypedMonthForm } from "./typed-month";
 import type { Update } from "./use-nudge";
 
 const MAX_DAYS = 731;
@@ -24,10 +25,12 @@ const MAX_DAYS = 731;
 interface Props extends ListProps {
   canSave: boolean;
   replace: (state: NudgeState) => void;
+  /** Opens a month that was just typed in. */
+  onMonth: (month: string) => void;
 }
 
 /** The first screen: only what the forecast can't do without. */
-export function Welcome({ state, today, update, replace, say, onDone }: Omit<Props, "canSave"> & { onDone: () => void }) {
+export function Welcome({ state, today, update, replace, say, onDone }: Omit<Props, "canSave" | "onMonth"> & { onDone: () => void }) {
   // $0 is a real balance, so blank only means "not entered yet".
   const [entered, setEntered] = useState(bankMoney(state) !== 0);
   const [missing, setMissing] = useState(false);
@@ -73,11 +76,19 @@ export function Welcome({ state, today, update, replace, say, onDone }: Omit<Pro
   );
 }
 
-export function SettingsScreen({ state, today, canSave, update, replace, say }: Props) {
+export function SettingsScreen({ state, today, canSave, update, replace, say, onMonth }: Props) {
   const lists = { state, today, update, say };
   const { goal, waiting } = investing(state, monthOf(today));
   const repeats = activeIncomes(state).length + activeCategories(state).filter(isAutomatic).length;
   const names = Object.keys(state.learned).length;
+  const [next] = monthsToAdd(state, today);
+  /** The past month being typed in, or null. */
+  const [typing, setTyping] = useState<string | null>(null);
+  const type = (month: string) => {
+    setTyping(month);
+    window.scrollTo(0, 0);
+  };
+  if (typing) return <TypedMonthForm {...lists} first={typing} onClose={(saved) => (saved ? onMonth(saved) : setTyping(null))} />;
   return (
     <>
       <h1 className="mb-6 mt-4 font-display text-3xl">Settings</h1>
@@ -139,6 +150,19 @@ export function SettingsScreen({ state, today, canSave, update, replace, say }: 
         </Section>
         <Section title="Saving up for" value={String(state.goals.length)}>
           <Goals {...lists} />
+        </Section>
+        <Section title="Past months" value={String(state.history.length)}>
+          <p className="text-sm text-slate">Type one total for each category instead of every entry. It&apos;s for looking back, so your balance stays the same.</p>
+          <ul className="my-2 divide-y divide-line">
+            {[...state.history].reverse().map(({ month }) => (
+              <li key={month}>
+                <button type="button" onClick={() => type(month)} className="flex min-h-11 w-full items-center justify-between gap-4 py-2 text-left">
+                  {monthName(month)} <span className="text-sm text-slate">Edit</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {next && <Button onClick={() => type(next)}>Add a whole month</Button>}
         </Section>
         {names > 0 && (
           <Section title="Remembered stores" value={String(names)}>

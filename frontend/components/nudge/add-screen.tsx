@@ -34,8 +34,9 @@ const REFUND = "refund";
 const NEW = "new";
 
 export interface Draft {
-  segment: Segment;
-  amount: number;
+  segment?: Segment;
+  amount?: number;
+  date?: string;
 }
 
 interface Props {
@@ -43,20 +44,20 @@ interface Props {
   today: string;
   update: Update;
   say: Say;
-  /** What to start with, such as money that's waiting to be invested. */
+  /** What to start with, such as money that's waiting to be invested, or a day in an older month. */
   draft: Draft | null;
   onSaved: (month: string) => void;
 }
 
 export function AddScreen({ state, today, update, say, draft, onSaved }: Props) {
   const [segment, setSegment] = useState<Segment>(draft?.segment ?? "spent");
-  const [amountText, setAmountText] = useState(draft ? String(draft.amount) : "");
+  const [amountText, setAmountText] = useState(draft?.amount ? String(draft.amount) : "");
   const [name, setName] = useState("");
   /** The tapped category or income. Until one is tapped, the store's usual one is used. */
   const [picked, setPicked] = useState<string | null>(null);
   const [refund, setRefund] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [date, setDate] = useState(today);
+  const [date, setDate] = useState(draft?.date ?? today);
   const [repeat, setRepeat] = useState<Repeat>("never");
   const [tried, setTried] = useState(false);
 

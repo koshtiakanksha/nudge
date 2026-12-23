@@ -15,7 +15,8 @@ no bank login, no uploads.
   1st, three cards sum up the month before.
 - **Add:** spent, in or invest. It picks the category from your past entries,
   or from about 200 US stores it knows. Any past date works, and an entry can
-  repeat weekly, every 2 weeks or monthly.
+  repeat weekly, every 2 weeks or monthly. For an older month you can
+  also type one total for each category.
 - **Insights:** the year in bars, where a month's money went, up to three
   notes, and where your money is heading.
 - **Settings:** an optional monthly budget and invest goal, balance and card,

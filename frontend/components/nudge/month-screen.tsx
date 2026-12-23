@@ -1,15 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/format";
 import { answerGoal } from "@/lib/nudge/actions";
-import { shortDay } from "@/lib/nudge/dates";
-import { addMonths, deletePastMonth, firstMonth, monthName, monthOf, monthSpending, monthView, type MonthSpending } from "@/lib/nudge/history";
+import { monthEnd, shortDay } from "@/lib/nudge/dates";
+import { FIRST_DAY } from "@/lib/nudge/entry";
+import { addMonths, deletePastMonth, monthName, monthOf, monthSpending, monthView, type MonthSpending } from "@/lib/nudge/history";
 import { investing } from "@/lib/nudge/invest";
 import { exactMoney } from "@/lib/nudge/money";
 import { entriesByDay, entryText, keptShare, recapDue, shortMonth, streak } from "@/lib/nudge/month-view";
 import { awaitingAnswer } from "@/lib/nudge/schedule";
 import { backupDue, type NudgeState } from "@/lib/nudge/state";
+import type { Draft } from "./add-screen";
 import { CountUp } from "./count-up";
 import { EditEntry } from "./edit-entry";
 import { Recap } from "./recap";
@@ -27,8 +29,8 @@ export interface ScreenProps {
   setMonth: (month: string) => void;
 }
 
-export function MonthScreen(props: ScreenProps & { onInvest: (amount: number) => void }) {
-  const { state, today, update, month, setMonth, onInvest } = props;
+export function MonthScreen(props: ScreenProps & { onAdd: (start: Draft) => void }) {
+  const { state, today, update, month, setMonth, onAdd } = props;
   const now = monthOf(today);
   const current = month === now;
   const view = monthSpending(state, month);
@@ -40,10 +42,28 @@ export function MonthScreen(props: ScreenProps & { onInvest: (amount: number) =>
   const [typing, setTyping] = useState(false);
   const shownRecap = recapOf === month ? month : current ? due : null;
 
-  if (typing) return <TypedMonthForm {...props} onClose={() => (setTyping(false), window.scrollTo(0, 0))} />;
+  const type = () => {
+    setTyping(true);
+    window.scrollTo(0, 0);
+  };
+  useEffect(() => setTyping(false), [month]); // such as from This month in the bar
+
+  if (typing) {
+    return (
+      <TypedMonthForm
+        {...props}
+        first={month}
+        onClose={(saved) => {
+          setTyping(false);
+          if (saved) setMonth(saved);
+          window.scrollTo(0, 0);
+        }}
+      />
+    );
+  }
   return (
     <>
-      <MonthArrows label={monthName(month)} back={month > firstMonth(state, today)} next={month < now} move={(by) => setMonth(addMonths(month, by))} />
+      <MonthArrows label={monthName(month)} back={month > monthOf(FIRST_DAY)} next={month < now} move={(by) => setMonth(addMonths(month, by))} />
       {shownRecap && (
         <Recap
           key={`recap ${shownRecap}`}
@@ -56,7 +76,15 @@ export function MonthScreen(props: ScreenProps & { onInvest: (amount: number) =>
         />
       )}
 
-      <Kept view={view} />
+      <Kept view={view} current={current} />
+      {!current && !view.source && (
+        <div className="mt-6 flex flex-col items-center gap-1">
+          <Button primary onClick={() => onAdd({ date: monthEnd(`${month}-01`) })}>
+            Add to {shortMonth(month)}
+          </Button>
+          <TextButton onClick={type}>Add a whole month</TextButton>
+        </div>
+      )}
       <dl className="mt-10 divide-y divide-line border-y border-line">
         <Row label="In" amount={view.earned} />
         <Row label="Spent" amount={view.spent} note={state.budget ? `of ${exactMoney(state.budget)}` : undefined}>
@@ -74,7 +102,7 @@ export function MonthScreen(props: ScreenProps & { onInvest: (amount: number) =>
             <CountUp value={waiting} show={exactMoney} />
           </p>
           <p className="mt-2 text-sm text-slate">Skipped earlier, so it&apos;s set aside and not counted as money to spend.</p>
-          <Button primary className="mt-4" onClick={() => onInvest(waiting)}>
+          <Button primary className="mt-4" onClick={() => onAdd({ segment: "invest", amount: waiting })}>
             Invest it
           </Button>
         </Card>
@@ -90,7 +118,7 @@ export function MonthScreen(props: ScreenProps & { onInvest: (amount: number) =>
         </Card>
       )}
 
-      {view.source === "typed" && <TypedTotals {...props} onEdit={() => (setTyping(true), window.scrollTo(0, 0))} />}
+      {view.source === "typed" && <TypedTotals {...props} onEdit={type} />}
       <Entries key={`entries ${month}`} {...props} />
 
       <div className="mt-8 flex flex-wrap items-center justify-between gap-x-4 text-sm text-slate">
@@ -132,7 +160,7 @@ export function MonthArrows({ label, back, next, move }: { label: string; back: 
 }
 
 /** The ring shows the share of income that wasn't spent or invested. */
-function Kept({ view }: { view: MonthSpending }) {
+function Kept({ view, current }: { view: MonthSpending; current: boolean }) {
   const share = keptShare(view);
   const filled = Math.max(0, share ?? 0);
   const amount = view.earned ? view.saved : null;
@@ -140,7 +168,9 @@ function Kept({ view }: { view: MonthSpending }) {
     view.earned === null || view.earned === 0
       ? view.source
         ? "No income added for this month yet."
-        : "Nothing here yet. Tap Add to start."
+        : current
+          ? "Nothing here yet. Tap Add to start."
+          : "Nothing here yet."
       : (view.saved ?? 0) < 0
         ? "More went out than came in."
         : view.aside > 0
