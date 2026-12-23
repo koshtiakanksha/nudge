@@ -34,6 +34,11 @@ Your numbers stay in your browser (localStorage) and are never sent to a
 server. That also means they don't sync between devices and a browser can
 clear them, so Setup has Export and Import to keep a backup file.
 
+Browsers also keep data separately for each web address, so a preview or
+`localhost` starts empty. Those copies say so and can move their numbers to the
+real site (`HOME` in `lib/nudge/move.ts`). `saved-formats.test.ts` holds data as
+every version saved it, so an update can't lose any.
+
 ### How the numbers work
 
 - **What's left to spend** is your everyday budget minus what you've logged.

@@ -1,0 +1,20 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it } from "vitest";
+import { SetupTab } from "@/components/nudge/setup-tab";
+import { stateWith, WED } from "@/lib/nudge/fixtures";
+import PrivacyPage from "./page";
+
+const nothing = () => {};
+const textOf = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+
+it("says first that numbers stay in the browser, and keeps the database for the signed-in version", () => {
+  const [app, signedIn] = textOf(renderToStaticMarkup(<PrivacyPage />)).split("If you sign in to the earlier version");
+  expect(app).toContain("Nudge keeps your numbers in your browser.");
+  expect(app).not.toMatch(/database|Supabase|Claude|Plaid/);
+  for (const name of ["Supabase", "Plaid", "Claude"]) expect(signedIn).toContain(name);
+});
+
+it("is linked from Setup", () => {
+  const html = renderToStaticMarkup(<SetupTab state={stateWith()} today={WED} canSave update={nothing} replace={nothing} say={nothing} onDone={nothing} />);
+  expect(html).toContain('href="/privacy"');
+});

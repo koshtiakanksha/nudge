@@ -34,13 +34,18 @@ export const setBankMoney = (state: NudgeState, bank: number, today: string) =>
 export const setCardOwed = (state: NudgeState, cardOwed: number | null, today: string) =>
   editPlan({ ...state, cardOwed }, { balance: add(bankMoney(state), -(cardOwed ?? 0)) }, today);
 
-/** A one-time income in the past only goes in History. */
-export function addIncome(state: NudgeState, income: RepeatingItem, today: string): NudgeState {
+/** The list with an item added, or put in place of the one with the same id. */
+const put = <T extends { id: string }>(items: T[], item: T): T[] =>
+  items.some((i) => i.id === item.id) ? items.map((i) => (i.id === item.id ? item : i)) : [...items, item];
+
+/** Adds or changes an income. A one-time one in the past only goes in History. */
+export function saveIncome(state: NudgeState, income: RepeatingItem, today: string): NudgeState {
   if (income.frequency === "once" && income.next < today) {
     const item: LogItem = { id: newId(), date: income.next, text: income.name, amount: -income.amount, category: OTHER, kind: "income", source: income.id, historyOnly: true };
-    return { ...state, incomes: [...state.incomes, { ...income, removed: true }], log: [...state.log, item] };
+    const next = { ...state, incomes: put(state.incomes, { ...income, removed: true as const }), log: [...state.log, item] };
+    return next.incomes.length > state.incomes.length ? next : replanWeek(next, today); // a waiting one no longer counts in the plan
   }
-  const next = { ...state, incomes: [...state.incomes, income] };
+  const next = { ...state, incomes: put(state.incomes, income) };
   return replanWeek(catchUp(next, today).state, today); // one dated today arrives now
 }
 
@@ -51,7 +56,7 @@ export function removeIncome(state: NudgeState, id: string, today: string): Nudg
   return editPlan(state, { incomes }, today);
 }
 
-export const addGoal = (state: NudgeState, goal: Goal, today: string) => editPlan(state, { goals: [...state.goals, goal] }, today);
+export const saveGoal = (state: NudgeState, goal: Goal, today: string) => editPlan(state, { goals: put(state.goals, goal) }, today);
 export const removeGoal = (state: NudgeState, id: string, today: string) => editPlan(state, { goals: state.goals.filter((g) => g.id !== id) }, today);
 
 // --- Purchases ------------------------------------------------------------------
@@ -112,12 +117,12 @@ export const canMove = (item: LogItem) => isEveryday(item) || item.kind === "sav
  * Corrects a logged item. `amount` keeps its sign: negative for money in. A
  * new category also becomes the one its store goes to from now on.
  */
-export function editLogItem(state: NudgeState, id: string, changes: Pick<LogItem, "amount" | "date" | "category">, today: string): NudgeState {
+export function editLogItem(state: NudgeState, id: string, changes: Pick<LogItem, "amount" | "date" | "category" | "text">, today: string): NudgeState {
   const item = state.log.find((l) => l.id === id);
   if (!item) return state;
   const category = canMove(item) ? changes.category : item.category;
-  const edited = withKind({ ...(category === item.category ? item : sorted(item)), amount: changes.amount, date: changes.date, category }, kindIn(findCategory(state, category), item.kind));
-  const name = edited.category === item.category || item.kind === "match" || item.amount < 0 ? null : nameToLearn(state, item.text);
+  const edited = withKind({ ...(category === item.category ? item : sorted(item)), text: changes.text, amount: changes.amount, date: changes.date, category }, kindIn(findCategory(state, category), item.kind));
+  const name = edited.category === item.category || item.kind === "match" || item.amount < 0 ? null : nameToLearn(state, edited.text);
   const effect = (l: LogItem) => (affectsBalance(state, l) ? -l.amount : 0);
   const next: NudgeState = {
     ...state,
@@ -197,5 +202,15 @@ export function removeCategory(state: NudgeState, id: string, today: string): Nu
   };
   return affectsPlan(category) ? replanWeek(next, today) : next;
 }
+
+// --- Remembered stores ------------------------------------------------------------
+
+export const changeStore = (state: NudgeState, name: string, category: string): NudgeState => ({ ...state, learned: { ...state.learned, [name]: category } });
+
+/** Goes back to the built-in list, or to asking. */
+export const forgetStore = (state: NudgeState, name: string): NudgeState => ({
+  ...state,
+  learned: Object.fromEntries(Object.entries(state.learned).filter(([known]) => known !== name)),
+});
 
 export const dismissMonthly = (state: NudgeState, text: string): NudgeState => ({ ...state, dismissed: [...state.dismissed, text] });

@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { addIncome, bankMoney, editPlan, finishSetup, removeIncome, setBankMoney, setCardOwed } from "@/lib/nudge/actions";
-import { activeIncomes, isAutomatic } from "@/lib/nudge/categories";
+import { bankMoney, changeStore, editPlan, finishSetup, forgetStore, removeIncome, saveIncome, setBankMoney, setCardOwed } from "@/lib/nudge/actions";
+import { activeIncomes, isAutomatic, loggable } from "@/lib/nudge/categories";
 import { isDate, shortDay } from "@/lib/nudge/dates";
 import { saveFile } from "@/lib/nudge/device";
 import { exactMoney } from "@/lib/nudge/money";
@@ -15,7 +15,7 @@ import { Categories } from "./categories";
 import { HomeScreenGuide } from "./home-screen-guide";
 import { firstDay, inRange, lastDay, oneTimeAdded, oneTimeNote } from "./one-time";
 import { AMOUNT_ERROR, Button, Card, Heading, RemoveButton, SavedAmount, SelectField, TextField } from "./ui";
-import type { Update } from "./use-nudge";
+import type { Say, Update } from "./use-nudge";
 
 const FREQUENCY: Record<Frequency, string> = { monthly: "Monthly", biweekly: "Every 2 weeks", weekly: "Weekly", once: "One time" };
 const MAX_DAYS = 731;
@@ -26,7 +26,7 @@ interface Props {
   canSave: boolean;
   update: Update;
   replace: (state: NudgeState) => void;
-  say: (message: string) => void;
+  say: Say;
   onDone: () => void;
 }
 
@@ -76,13 +76,17 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
       </Card>
 
       <Heading>Money coming in</Heading>
-      <RepeatingList items={activeIncomes(state)} empty="None yet. Add your paycheck or stipend." onRemove={(id) => update((s, day) => removeIncome(s, id, day))} />
-
-      <AddIncome today={today} end={state.end} update={update} say={say} />
+      {activeIncomes(state).length > 0 && <p className="mb-2 text-sm text-slate">Tap one to change it.</p>}
+      <Incomes state={state} today={today} update={update} say={say} />
+      <Card className="mt-3">
+        <h3 className="mb-2 font-medium">Add income</h3>
+        <IncomeForm income={null} today={today} end={state.end} update={update} say={say} />
+      </Card>
 
       <Heading>Categories</Heading>
-      <p className="mb-2 text-sm text-slate">Everything you pay for or put aside: rent, groceries, investing.</p>
+      <p className="mb-2 text-sm text-slate">Everything you pay for or put aside: rent, groceries, investing. Tap one to change it.</p>
       <Categories state={state} today={today} update={update} say={say} />
+      {Object.keys(state.learned).length > 0 && <Stores state={state} update={update} say={say} />}
 
       {!state.setupDone && (
         <>
@@ -137,6 +141,12 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
           Sign in
         </Link>
       </p>
+      <p className="text-sm text-slate">
+        Your numbers never leave this browser.{" "}
+        <Link href="/privacy" className="inline-flex h-11 items-center text-moss underline underline-offset-2">
+          Privacy
+        </Link>
+      </p>
     </>
   );
 }
@@ -163,22 +173,39 @@ function EndDate({ state, today, update }: { state: NudgeState; today: string; u
   );
 }
 
-function RepeatingList({ items, empty, onRemove }: { items: RepeatingItem[]; empty: string; onRemove: (id: string) => void }) {
-  if (items.length === 0) return <Card className="text-sm text-slate">{empty}</Card>;
+interface ListProps {
+  state: NudgeState;
+  today: string;
+  update: Update;
+  say: Say;
+}
+
+/** Tap one to change it. */
+function Incomes({ state, today, update, say }: ListProps) {
+  const [open, setOpen] = useState<string | null>(null);
+  const items = activeIncomes(state);
+  if (items.length === 0) return <Card className="text-sm text-slate">None yet. Add your paycheck or stipend.</Card>;
   return (
     <Card className="py-1">
       <ul className="divide-y divide-line">
         {items.map((item) => (
-          <li key={item.id} className="flex items-center gap-3 py-1">
-            <div className="min-w-0 flex-1">
-              <p className="break-words font-medium">{item.name}</p>
-              <p className="text-sm text-slate">
-                {FREQUENCY[item.frequency]} · {item.frequency !== "once" && "next "}
-                {shortDay(item.next)}
-              </p>
-            </div>
-            <span>{exactMoney(item.amount)}</span>
-            <RemoveButton label={item.name} onClick={() => onRemove(item.id)} />
+          <li key={item.id}>
+            <button
+              type="button"
+              aria-expanded={open === item.id}
+              onClick={() => setOpen(open === item.id ? null : item.id)}
+              className="flex min-h-11 w-full items-center gap-3 py-2 text-left"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block break-words font-medium">{item.name}</span>
+                <span className="block text-sm text-slate">
+                  {FREQUENCY[item.frequency]} · {item.frequency !== "once" && "next "}
+                  {shortDay(item.next)}
+                </span>
+              </span>
+              <span className="shrink-0">{exactMoney(item.amount)}</span>
+            </button>
+            {open === item.id && <IncomeForm income={item} today={today} end={state.end} update={update} say={say} close={() => setOpen(null)} />}
           </li>
         ))}
       </ul>
@@ -186,50 +213,110 @@ function RepeatingList({ items, empty, onRemove }: { items: RepeatingItem[]; emp
   );
 }
 
-function AddIncome({ today, end, update, say }: { today: string; end: string; update: Update; say: (message: string) => void }) {
-  const blank = { name: "", amount: "", frequency: "biweekly" as Frequency, next: "" };
-  const [form, setForm] = useState(blank);
+export function IncomeForm({ income, today, end, update, say, close }: Omit<ListProps, "state"> & { income: RepeatingItem | null; end: string; close?: () => void }) {
+  const start = income
+    ? { name: income.name, amount: String(income.amount), frequency: income.frequency, next: income.next }
+    : { name: "", amount: "", frequency: "biweekly" as Frequency, next: "" };
+  const [form, setForm] = useState(start);
   const [tried, setTried] = useState(false);
   const amount = parseMoney(form.amount);
   const once = form.frequency === "once";
+  // Something that repeats can't become history. It has to be added as one-time from the start.
+  const pastAllowed = once && (!income || income.frequency === "once");
   const errors = {
     name: form.name.trim() ? null : "Add a name.",
     amount: amount ? null : AMOUNT_ERROR,
-    next: inRange(form.next, today, once) ? null : once ? "Pick a date within two years." : "Pick the next date, after today.",
+    next: inRange(form.next, today, pastAllowed) ? null : pastAllowed ? "Pick a date within two years." : once ? "Pick a date after today." : "Pick the next date, after today.",
   };
   const show = (error: string | null) => (tried ? error : null);
 
-  const add = (event: React.FormEvent) => {
+  const save = (event: React.FormEvent) => {
     event.preventDefault();
     if (!amount || errors.name || errors.next) return setTried(true);
     const name = form.name.trim();
-    update((s, day) => addIncome(s, makeRepeating(newId(), name, amount, form.frequency, form.next), day));
-    say(once ? oneTimeAdded(name, form.next, today) : `Added ${name}. It fills itself in from now on.`);
-    setForm(blank);
+    const saved = makeRepeating(income?.id ?? newId(), name, amount, form.frequency, form.next);
+    // An unchanged date keeps its day, so the 31st stays the 31st after February.
+    const sameDates = income?.dayOfMonth && income.next === form.next && income.frequency === form.frequency;
+    update((s, day) => saveIncome(s, sameDates ? { ...saved, dayOfMonth: income.dayOfMonth } : saved, day));
+    if (income) say(once && form.next <= today ? oneTimeAdded(name, form.next, today) : `Saved ${name}.`);
+    else say(once ? oneTimeAdded(name, form.next, today) : `Added ${name}. It fills itself in from now on.`);
+    if (close) return close();
+    setForm(start);
     setTried(false);
   };
 
   return (
-    <Card className="mt-3">
-      <form onSubmit={add} noValidate aria-label="Add income">
-        <h3 className="font-medium">Add income</h3>
-        <div className="mt-2 grid grid-cols-2 gap-3">
-          <TextField label="Name" placeholder="Paycheck" value={form.name} error={show(errors.name)} onChange={(name) => setForm({ ...form, name })} />
-          <TextField label="Amount" inputMode="decimal" maxLength={14} placeholder="0" value={form.amount} error={show(errors.amount)} onChange={(value) => setForm({ ...form, amount: value })} />
-          <SelectField label="How often" value={form.frequency} options={FREQUENCY} onChange={(frequency) => setForm({ ...form, frequency })} />
-          <TextField label={once ? "Date" : "Next date"} type="date" min={firstDay(today, once)} max={lastDay(today)} value={form.next} error={show(errors.next)} onChange={(next) => setForm({ ...form, next })} />
+    <form onSubmit={save} noValidate aria-label={income ? `Edit ${income.name}` : "Add income"} className={income ? "pb-3" : undefined}>
+      <div className="grid grid-cols-2 gap-3">
+        <TextField label="Name" placeholder="Paycheck" value={form.name} error={show(errors.name)} onChange={(name) => setForm({ ...form, name })} />
+        <TextField label="Amount" inputMode="decimal" maxLength={14} placeholder="0" value={form.amount} error={show(errors.amount)} onChange={(value) => setForm({ ...form, amount: value })} />
+        <SelectField label="How often" value={form.frequency} options={FREQUENCY} onChange={(frequency) => setForm({ ...form, frequency })} />
+        <TextField label={once ? "Date" : "Next date"} type="date" min={firstDay(today, pastAllowed)} max={lastDay(today)} value={form.next} error={show(errors.next)} onChange={(next) => setForm({ ...form, next })} />
+      </div>
+      {once && <p className="mt-2 text-sm text-slate">{oneTimeNote(form.next, today, end)}</p>}
+      {income ? (
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <Button primary type="submit">
+            Save
+          </Button>
+          <Button
+            onClick={() => {
+              update((s, day) => removeIncome(s, income.id, day));
+              say(`Removed ${income.name}.`, true);
+            }}
+          >
+            Remove
+          </Button>
         </div>
-        {once && <p className="mt-2 text-sm text-slate">{oneTimeNote(form.next, today, end)}</p>}
+      ) : (
         <Button type="submit" className="mt-3 w-full">
           Add income
         </Button>
-      </form>
-    </Card>
+      )}
+    </form>
+  );
+}
+
+/** Which category each store goes to, as picked by the user. */
+export function Stores({ state, update, say }: Omit<ListProps, "today">) {
+  const names = Object.keys(state.learned).sort();
+  const options = Object.fromEntries(loggable(state).map((c) => [c.id, c.name]));
+  return (
+    <details className="mt-6">
+      <summary className="min-h-11 cursor-pointer py-2 font-display text-lg font-semibold">Remembered stores ({names.length})</summary>
+      <p className="mb-2 text-sm text-slate">Where Nudge puts each one when you add a purchase. Past purchases stay where they are.</p>
+      <Card>
+        <ul className="space-y-3">
+          {names.map((name) => (
+            <li key={name} className="flex items-end gap-2">
+              <div className="min-w-0 flex-1">
+                <SelectField
+                  label={name}
+                  value={state.learned[name]}
+                  options={options[state.learned[name]] ? options : { [state.learned[name]]: "Ask me", ...options }}
+                  onChange={(category) => {
+                    update((s) => changeStore(s, name, category));
+                    say(`${name} now goes to ${options[category]}.`, true);
+                  }}
+                />
+              </div>
+              <RemoveButton
+                label={name}
+                onClick={() => {
+                  update((s) => forgetStore(s, name));
+                  say(`Forgot ${name}.`, true);
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </details>
   );
 }
 
 /** Also used on its own when saved data can't be read. */
-export function ImportButton({ hasData, replace, say }: { hasData: boolean; replace: (state: NudgeState) => void; say: (message: string) => void }) {
+export function ImportButton({ hasData, replace, say }: { hasData: boolean; replace: (state: NudgeState) => void; say: Say }) {
   const picker = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -266,7 +353,7 @@ export function ImportButton({ hasData, replace, say }: { hasData: boolean; repl
 }
 
 /** Also used by the reminder on This week. */
-export function ExportButton({ state, today, update, say, primary }: { state: NudgeState; today: string; update: Update; say: (message: string) => void; primary?: boolean }) {
+export function ExportButton({ state, today, update, say, primary }: { state: NudgeState; today: string; update: Update; say: Say; primary?: boolean }) {
   const save = async () => {
     const { fileName, text } = exportBackup(state, today);
     if (!(await saveFile(fileName, text))) return;

@@ -2,13 +2,13 @@ import Link from "next/link";
 
 export const metadata = {
   title: "Privacy — Nudge",
-  description: "What Nudge collects, where it's stored, who can see it, and how to delete it.",
+  description: "Your numbers stay in your browser. What the signed-in version stores, and how to delete it.",
 };
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="mt-8">
-      <h2 className="font-display text-xl font-semibold text-ink">{title}</h2>
+      <h3 className="font-display text-xl font-semibold text-ink">{title}</h3>
       <div className="mt-2 text-sm text-slate space-y-2 leading-relaxed">{children}</div>
     </section>
   );
@@ -23,51 +23,67 @@ export default function PrivacyPage() {
         </Link>
 
         <h1 className="mt-4 font-display text-3xl font-semibold text-ink">Privacy</h1>
+        <p className="mt-2 text-base text-ink">
+          Nudge keeps your numbers in your browser. They&apos;re never sent to us or anyone else, and there&apos;s no account to make.
+        </p>
         <p className="mt-2 text-sm text-slate">
-          Plain-English summary of how Nudge handles your data. Nudge is built to
-          store and share as little as possible.
+          That covers the main app and the quick page. An earlier version with accounts works differently, and is described further down.
         </p>
 
-        <Section title="What we collect">
+        <Section title="What's saved, and where">
           <p>
-            The money details you enter or upload: your balance, planned income and
-            expenses, and transactions from any statement you choose to upload. Your
-            email address, used for sign-in. That&apos;s it — Nudge does not link to
-            your bank and never asks for bank login details.
+            Everything you type, such as your balance, income, categories and purchases, is saved in this browser on this device. We can&apos;t see it, and it doesn&apos;t sync to your other devices.
+          </p>
+          <p>
+            Anyone who can use this browser can open it. Clearing your browser&apos;s site data deletes it, so export a backup from Setup now and then. The backup file goes where you save it, and isn&apos;t encrypted.
           </p>
         </Section>
 
-        <Section title="Where it's stored">
+        <Section title="What isn't collected">
           <p>
-            Your data lives in a Postgres database hosted by Supabase, which also
-            handles sign-in. Uploaded statement files are parsed in memory and then
-            discarded — the file itself is never saved. We keep only the
-            transactions we read from it, and long account/card numbers in
-            descriptions are masked (for example, <code>•••6789</code>) before being
-            stored.
-          </p>
-        </Section>
-
-        <Section title="Who can see it">
-          <p>
-            Only you. Every record is tied to your account, and the app enforces that
-            one account can never read another&apos;s data.
+            No bank login, no ads, no analytics and no AI. Store names and typos are worked out on your device.
           </p>
           <p>
-            To categorize transactions and answer questions, Nudge sends some
-            details to an AI provider (Anthropic&apos;s Claude): merchant names,
-            amounts, and categories. Before anything is sent, account and card
-            numbers are redacted. The AI never produces the numbers Nudge shows you —
-            those always come from Nudge&apos;s own calculations.
+            Like any website, Nudge&apos;s host (Vercel) gets basic details when your browser loads the page, such as your IP address. Your numbers aren&apos;t part of that.
           </p>
         </Section>
 
         <Section title="How to delete it">
           <p>
-            Go to <Link href="/settings" className="text-moss hover:underline">Settings</Link>.
-            &ldquo;Export my data&rdquo; downloads everything we store as a file.
-            &ldquo;Delete my account&rdquo; permanently removes your account and all
-            of your data. Deletion is immediate and cannot be undone.
+            In the main app, open Setup and choose &ldquo;Start over&rdquo;. On the quick page, choose &ldquo;Clear&rdquo;. Backup files you exported are yours to delete.
+          </p>
+        </Section>
+
+        <hr className="mt-10 border-line" />
+        <h2 className="mt-8 font-display text-2xl font-semibold text-ink">If you sign in to the earlier version</h2>
+        <p className="mt-2 text-sm text-slate">This part only applies if you make an account. It doesn&apos;t get anything from the app above.</p>
+
+        <Section title="What it stores">
+          <p>
+            Your email address, the money details you enter, transactions from statements you upload, and your chat messages. They&apos;re kept in a database hosted by Supabase, which also handles sign-in.
+          </p>
+          <p>
+            Uploaded statement files are read and then discarded. Only the transactions are kept, and long account or card numbers in descriptions are masked (for example, <code>•••6789</code>).
+          </p>
+          <p>
+            Linking a bank is optional and goes through Plaid, so Nudge never sees your bank password. If you link one, it stores the bank&apos;s name, account names and balances, transactions, and an encrypted access key.
+          </p>
+        </Section>
+
+        <Section title="Who can see it">
+          <p>Your records are tied to your account, and other accounts can&apos;t read them.</p>
+          <p>
+            To categorize transactions and answer questions, some details go to an AI provider (Anthropic&apos;s Claude): merchant names, amounts, categories and what you type in chat. Account and card numbers are masked first.
+          </p>
+        </Section>
+
+        <Section title="How to delete your account">
+          <p>
+            Sign in and go to{" "}
+            <Link href="/settings" className="text-moss hover:underline">
+              Settings
+            </Link>
+            . &ldquo;Export my data&rdquo; downloads what&apos;s stored. &ldquo;Delete my account&rdquo; removes your account and its data from Nudge, and can&apos;t be undone.
           </p>
         </Section>
 

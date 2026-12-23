@@ -2,12 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { money } from "@/lib/nudge/money";
+import { keepStorage } from "@/lib/nudge/device";
 import { catchUp, type Filled } from "@/lib/nudge/schedule";
 import { blankState, loadState, saveState, STORAGE_KEY, type NudgeState } from "@/lib/nudge/state";
 import { ensureWeek } from "@/lib/nudge/week";
 import { localToday } from "@/lib/student-plan";
 
-export type Status = "loading" | "ready" | "unreadable";
+export type Status = "loading" | "ready" | "unreadable" | "newer";
+/** Shows a message. With `undo`, it offers to take back the change just made. */
+export type Say = (message: string, undo?: boolean) => void;
 
 function filledText(filled: Filled[]): string {
   const shown = filled.slice(0, 3).map((f) => `${f.amount > 0 ? "+" : "−"}${money(Math.abs(f.amount))} ${f.name}`);
@@ -16,10 +19,11 @@ function filledText(filled: Filled[]): string {
 }
 
 /** The saved state, kept up to date with the calendar, other tabs and this browser's storage. */
-export function useNudge(say: (message: string) => void) {
+export function useNudge(say: Say) {
   const [view, setView] = useState<{ status: Status; state: NudgeState; today: string } | null>(null);
   const [canSave, setCanSave] = useState(true);
   const latest = useRef<NudgeState | null>(null); // so two changes in a row build on each other
+  const before = useRef<NudgeState | null>(null); // what the last change started from
 
   const show = useCallback((state: NudgeState, today: string) => {
     latest.current = state;
@@ -53,9 +57,9 @@ export function useNudge(say: (message: string) => void) {
       try {
         const loaded = loadState(window.localStorage);
         if (loaded.status === "ok") return settle(loaded.state);
-        if (loaded.status === "unreadable") {
+        if (loaded.status !== "empty") {
           latest.current = null;
-          return setView({ status: "unreadable", state: blankState(today), today });
+          return setView({ status: loaded.status, state: blankState(today), today });
         }
       } catch {
         setCanSave(false);
@@ -90,11 +94,28 @@ export function useNudge(say: (message: string) => void) {
       if (!latest.current) return;
       const next = change(latest.current, today);
       if (next === latest.current) return;
+      before.current = latest.current;
       show(next, today);
       save(next);
     },
     [save, show]
   );
+
+  /** How to take back the last change. It does nothing, and says so, if something else has changed since. */
+  const undoable = useCallback(() => {
+    const [from, to] = [before.current, latest.current];
+    return () => {
+      if (!from || latest.current !== to) return false;
+      show(from, localToday());
+      save(from);
+      return true;
+    };
+  }, [save, show]);
+
+  const inUse = view?.status === "ready" && view.state.setupDone;
+  useEffect(() => {
+    if (inUse) keepStorage();
+  }, [inUse]);
 
   /** Swaps in a whole new state: an imported backup, or a fresh start. */
   const replace = useCallback(
@@ -105,7 +126,7 @@ export function useNudge(say: (message: string) => void) {
     [save, settle]
   );
 
-  return { view, canSave, update, replace };
+  return { view, canSave, update, replace, undoable };
 }
 
 export type Update = ReturnType<typeof useNudge>["update"];

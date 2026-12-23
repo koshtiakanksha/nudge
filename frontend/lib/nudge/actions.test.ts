@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addGoal, addIncome, answerGoal, bankMoney, deleteLogItem, editLogItem, logIncome, logPurchase, logUnsorted, matchBank, removeCategory, removeIncome, saveCategory, setBankMoney, setCardOwed, sortItem, toSort } from "./actions";
+import { saveGoal, saveIncome, answerGoal, bankMoney, deleteLogItem, editLogItem, logIncome, logPurchase, logUnsorted, matchBank, removeCategory, removeIncome, saveCategory, changeStore, forgetStore, setBankMoney, setCardOwed, sortItem, toSort } from "./actions";
 import { bought, stateWith, WED } from "./fixtures";
 import { categoryFor } from "./quick-add";
 import { categoryUse } from "./insights";
@@ -248,7 +248,7 @@ describe("a bill that varies", () => {
 });
 
 describe("Did this happen?", () => {
-  const state = addGoal(stateWith(), { id: "t", name: "Trip", amount: 400, date: WED }, WED);
+  const state = saveGoal(stateWith(), { id: "t", name: "Trip", amount: 400, date: WED }, WED);
   it("yes takes the money without it counting as everyday spending", () => {
     const after = answerGoal(state, "t", true, WED);
     expect(after).toMatchObject({ balance: 2600, goals: [] });
@@ -264,7 +264,7 @@ describe("Did this happen?", () => {
 
 describe("one time", () => {
   const start = replanWeek(stateWith(), WED);
-  const grant = (next: string) => addIncome(start, makeRepeating("g", "Grant", 500, "once", next), WED);
+  const grant = (next: string) => saveIncome(start, makeRepeating("g", "Grant", 500, "once", next), WED);
   const laptop = (next: string) => saveCategory(start, makeBill("lap", "Laptop", 900, "once", next), WED);
   const planned = (state: typeof start) => thisWeek(state, WED).planned;
 
@@ -318,5 +318,40 @@ describe("removeIncome", () => {
     const paid = removeIncome(catchUp(stateWith(), "2027-01-15").state, "pay", "2027-01-15");
     expect(paid.incomes).toMatchObject([{ id: "pay", removed: true }]);
     expect(catchUp(paid, "2027-03-01").filled.map((f) => f.name)).not.toContain("Pay");
+  });
+});
+
+describe("changing what's already there", () => {
+  it("replaces an income in place, and works the plan out again", () => {
+    const start = replanWeek(stateWith({ incomes: [makeRepeating("a", "Job", 400, "biweekly", "2027-01-15"), makeRepeating("b", "Tutoring", 50, "weekly", "2027-01-08")] }), WED);
+    const after = saveIncome(start, makeRepeating("a", "Campus job", 800, "biweekly", "2027-01-15"), WED);
+    expect(after.incomes.map((i) => [i.id, i.name, i.amount])).toEqual([["a", "Campus job", 800], ["b", "Tutoring", 50]]);
+    expect(after.balance).toBe(3000);
+    expect(after.week!.amount).toBeGreaterThan(start.week!.amount);
+  });
+  it("moves a waiting one-time income to the past without keeping it in the plan", () => {
+    const base = replanWeek(stateWith(), WED);
+    const waiting = saveIncome(base, makeRepeating("g", "Grant", 900, "once", "2027-02-10"), WED);
+    const after = saveIncome(waiting, makeRepeating("g", "Grant", 900, "once", "2026-12-10"), WED);
+    expect(after.week!.amount).toBe(base.week!.amount);
+    expect(after.balance).toBe(3000);
+    expect(after.incomes.filter((i) => i.id === "g")).toMatchObject([{ removed: true }]);
+    expect(after.log).toMatchObject([{ amount: -900, historyOnly: true }]);
+  });
+  it("replaces a goal in place", () => {
+    const state = stateWith({ goals: [{ id: "a", name: "Trip", amount: 300, date: "2027-03-10" }, { id: "b", name: "Bike", amount: 100, date: "2027-04-10" }] });
+    expect(saveGoal(state, { id: "a", name: "Trip", amount: 450, date: "2027-03-20" }, WED).goals).toEqual([{ id: "a", name: "Trip", amount: 450, date: "2027-03-20" }, state.goals[1]]);
+  });
+  it("renames a purchase without touching anything else", () => {
+    const state = stateWith({ log: [bought(WED, "cofee", 5)] });
+    const after = editLogItem(state, state.log[0].id, { ...state.log[0], text: "coffee" }, WED);
+    expect(after).toEqual({ ...state, log: [{ ...state.log[0], text: "coffee" }] });
+  });
+  it("changes and forgets a remembered store, leaving past purchases alone", () => {
+    const state = stateWith({ learned: { walmart: "groc", boots: "shop" }, log: [bought(WED, "walmart", 20, "groc")] });
+    const moved = changeStore(state, "walmart", "shop");
+    expect(categoryFor(moved, "walmart")).toBe("shop");
+    expect(moved.log).toEqual(state.log);
+    expect(forgetStore(state, "boots").learned).toEqual({ walmart: "groc" });
   });
 });

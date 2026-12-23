@@ -1,0 +1,68 @@
+/**
+ * Data exactly as each version of Nudge saved it. An update must never lose any
+ * of it, so don't change these samples. When the format changes, add one.
+ */
+import { describe, expect, it } from "vitest";
+import { importBackup, loadState, OLD_KEYS, saveState, STORAGE_KEY } from "./state";
+
+const shared = {
+  setupDone: true, startedOn: "2027-01-01", balance: 1850.75, cardOwed: 40, end: "2027-05-15", cushion: 150,
+  goals: [{ id: "g", name: "Spring trip", amount: 300, date: "2027-03-10" }],
+  learned: { coffee: "eat" }, paydays: ["2027-01-01"], dismissed: ["gym"], week: null, lastMatch: "2027-01-04", lastBackup: "2027-01-03",
+};
+const job = { id: "i", name: "Campus job", amount: 412.5, frequency: "biweekly", next: "2027-01-15" };
+const plans = [{ id: "p1", name: "Concert", amount: 90, direction: "out", date: "2027-02-20" }, { id: "p2", name: "Refund", amount: 30.5, direction: "in", date: "2027-02-25" }];
+const categories = [
+  { id: "b", name: "Rent", amount: 620, per: "month", type: "spending", next: "2027-01-31", dayOfMonth: 31 },
+  { id: "eat", name: "Eating out", amount: 35, per: "week", type: "spending" },
+  { id: "other", name: "Other", amount: 20, per: "week", type: "spending" },
+];
+
+const v1 = {
+  ...shared, incomes: [job], plans,
+  bills: [{ id: "b", name: "Rent", amount: 620, frequency: "monthly", next: "2027-01-31", dayOfMonth: 31 }],
+  envelopes: [{ id: "eat", name: "Eating out", limit: 35, per: "week" }, { id: "other", name: "Other", limit: 20, per: "week" }],
+  log: [{ id: "l", date: "2027-01-05", text: "coffee", amount: 5.25, envelope: "eat" }],
+  history: [{ month: "2026-11", totals: { eat: 210.5 } }],
+};
+const log = [{ id: "l", date: "2027-01-05", text: "coffee", amount: 5.25, category: "eat" }];
+const v2 = { ...shared, incomes: [job], plans, categories, log, history: v1.history };
+const v3 = {
+  ...shared,
+  incomes: [job, { id: "p2", name: "Refund", amount: 30.5, frequency: "once", next: "2027-02-25" }],
+  categories: [categories[0], categories[1], { id: "p1", name: "Concert", amount: 90, per: "once", type: "spending", next: "2027-02-20" }, categories[2]],
+  log, history: v1.history,
+};
+
+const browser = (saved: Record<string, string>) => ({ saved, getItem: (key: string) => saved[key] ?? null, setItem: (key: string, value: string) => void (saved[key] = value) });
+
+describe.each([["nudge.app.v1", 1, v1], ["nudge.app.v2", 2, v2], ["nudge.app.v3", 3, v3]] as const)("%s", (key, version, sample) => {
+  it("keeps everything when opened, and after saving again", () => {
+    const store = browser({ [key]: JSON.stringify(sample) });
+    const loaded = loadState(store);
+    expect(loaded).toMatchObject({ status: "ok", state: shared });
+    if (loaded.status !== "ok") return;
+    const { incomes, categories, log, history } = loaded.state;
+    expect(incomes.map((i) => [i.name, i.amount, i.next])).toEqual([["Campus job", 412.5, "2027-01-15"], ["Refund", 30.5, "2027-02-25"]]);
+    expect(categories.map((c) => [c.name, c.amount, c.next]).sort()).toEqual([["Concert", 90, "2027-02-20"], ["Eating out", 35, undefined], ["Other", 20, undefined], ["Rent", 620, "2027-01-31"]]);
+    expect(log).toEqual([{ id: "l", date: "2027-01-05", text: "coffee", amount: 5.25, category: "eat" }]);
+    expect(history).toEqual([{ month: "2026-11", totals: { eat: 210.5 } }]);
+    saveState(store, loaded.state);
+    expect(loadState(store)).toEqual(loaded);
+  });
+  it("keeps everything from a backup file", () => {
+    const store = browser({ [key]: JSON.stringify(sample) });
+    const loaded = loadState(store);
+    expect(importBackup(JSON.stringify({ app: "nudge", version, exportedOn: "2027-01-05", state: sample }))).toEqual({ state: loaded.status === "ok" && loaded.state });
+  });
+});
+
+it("always saves in the same place, so no version hides another's numbers", () => {
+  expect(STORAGE_KEY).toBe("nudge.app.v3");
+  expect(OLD_KEYS).toEqual(["nudge.app.v2", "nudge.app.v1"]);
+});
+
+it("doesn't open, or damage, numbers saved by a newer version", () => {
+  expect(loadState(browser({ [STORAGE_KEY]: JSON.stringify({ format: 4, ...v3 }) }))).toEqual({ status: "newer" });
+  expect(loadState(browser({ [STORAGE_KEY]: "null" }))).toEqual({ status: "unreadable" });
+});

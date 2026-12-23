@@ -6,11 +6,12 @@ import { BarChart3, CalendarDays, LineChart, Settings2 } from "lucide-react";
 import { cn } from "@/lib/format";
 import { toSort } from "@/lib/nudge/actions";
 import { blankState } from "@/lib/nudge/state";
+import { ArrivingNumbers, TestCopyNotice } from "./address";
 import { HistoryTab } from "./history-tab";
 import { PlanTab } from "./plan-tab";
 import { ImportButton, SetupTab } from "./setup-tab";
 import { Button, Card } from "./ui";
-import { useNudge } from "./use-nudge";
+import { useNudge, type Say } from "./use-nudge";
 import { WeekTab } from "./week-tab";
 
 const TABS = [
@@ -25,6 +26,7 @@ type Tab = (typeof TABS)[number]["id"];
 const SIMPLE_PAGE = "/quick";
 
 const TOAST_MS = 3500;
+const UNDO_MS = 8000; // longer, so there's time to reach it
 
 /** The tab is kept in the address (#plan), so Back and refresh work. */
 function useTab(): [Tab | null, (tab: Tab) => void] {
@@ -54,14 +56,16 @@ export function SortBadge({ count }: { count: number }) {
 }
 
 export function NudgeApp() {
-  const [toast, setToast] = useState("");
+  const [toast, setToast] = useState<{ message: string; undo?: () => boolean } | null>(null);
   const timer = useRef<number>();
-  const say = useCallback((message: string) => {
-    setToast(message);
+  const undoLast = useRef<() => () => boolean>();
+  const say = useCallback<Say>((message, undo) => {
+    setToast({ message, undo: undo ? undoLast.current?.() : undefined });
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setToast(""), TOAST_MS);
+    timer.current = window.setTimeout(() => setToast(null), undo ? UNDO_MS : TOAST_MS);
   }, []);
-  const { view, canSave, update, replace } = useNudge(say);
+  const { view, canSave, update, replace, undoable } = useNudge(say);
+  undoLast.current = undoable;
   const [chosen, openTab] = useTab();
   const tab = chosen ?? (view?.state.setupDone ? "week" : "setup");
   const ready = view?.status === "ready";
@@ -75,8 +79,29 @@ export function NudgeApp() {
         </Link>
       </header>
 
+      {ready && <TestCopyNotice state={view.state} say={say} />}
+      {view && view.status !== "newer" && (
+        <ArrivingNumbers
+          state={ready ? view.state : null}
+          onUse={(arrived) => {
+            say("Your numbers are here.");
+            replace(arrived);
+            openTab("week");
+          }}
+        />
+      )}
+
       <main>
         {!view && <p className="text-sm text-slate">Loading…</p>}
+        {view?.status === "newer" && (
+          <Card>
+            <h1 className="font-display text-xl font-semibold">This page is out of date</h1>
+            <p className="mt-1 text-sm text-slate">Your numbers are safe. They were saved by a newer Nudge, so reload while you&apos;re online to get it.</p>
+            <Button primary className="mt-3 w-full" onClick={() => window.location.reload()}>
+              Reload
+            </Button>
+          </Card>
+        )}
         {view?.status === "unreadable" && (
           <Card>
             <h1 className="font-display text-xl font-semibold">Your saved numbers can&apos;t be read</h1>
@@ -125,7 +150,20 @@ export function NudgeApp() {
       )}
 
       <div role="status" className="pointer-events-none fixed inset-x-4 bottom-20 flex justify-center pb-[env(safe-area-inset-bottom)]">
-        {toast && <p className="rounded-md bg-ink px-4 py-2.5 text-sm text-paper">{toast}</p>}
+        {toast && (
+          <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-ink px-4 text-sm text-paper">
+            <p className="py-2.5">{toast.message}</p>
+            {toast.undo && (
+              <button
+                type="button"
+                className="-mr-2 h-11 shrink-0 px-2 font-semibold underline underline-offset-2"
+                onClick={() => say(toast.undo?.() ? "Undone." : "Something else changed since, so that can't be undone.")}
+              >
+                Undo
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
