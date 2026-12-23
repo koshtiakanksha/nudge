@@ -26,3 +26,8 @@ export function isDate(value: unknown): value is string {
 export function shortDay(date: string): string {
   return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
 }
+
+/** "Saturday" */
+export function dayName(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long" });
+}

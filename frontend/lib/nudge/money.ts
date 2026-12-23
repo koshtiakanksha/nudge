@@ -9,3 +9,10 @@ export function money(dollars: number): string {
   const whole = Math.round(Math.abs(dollars));
   return `${dollars < 0 && whole > 0 ? "-" : ""}$${whole.toLocaleString("en-US")}`;
 }
+
+/** "$5.99", or "$5" when there are no cents. */
+export function exactMoney(dollars: number): string {
+  const size = Math.abs(dollars);
+  const text = size.toLocaleString("en-US", Number.isInteger(size) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${dollars < 0 ? "-" : ""}$${text}`;
+}

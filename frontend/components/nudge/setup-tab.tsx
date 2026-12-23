@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { addEnvelope, addRepeating, editPlan, finishSetup, removeEnvelope, removeFromPlan, setEnvelopeLimit } from "@/lib/nudge/actions";
 import { isDate, shortDay } from "@/lib/nudge/dates";
-import { money } from "@/lib/nudge/money";
+import { exactMoney } from "@/lib/nudge/money";
 import { makeRepeating } from "@/lib/nudge/schedule";
 import { blankState, exportBackup, importBackup, newId, OTHER, type Frequency, type NudgeState, type RepeatingItem } from "@/lib/nudge/state";
 import { addDays } from "@/lib/runway";
@@ -167,7 +167,7 @@ function RepeatingList({ items, empty, onRemove }: { items: RepeatingItem[]; emp
                 {FREQUENCY[item.frequency]} · next {shortDay(item.next)}
               </p>
             </div>
-            <span>{Number.isInteger(item.amount) ? money(item.amount) : `$${item.amount.toFixed(2)}`}</span>
+            <span>{exactMoney(item.amount)}</span>
             <RemoveButton label={item.name} onClick={() => onRemove(item.id)} />
           </li>
         ))}
