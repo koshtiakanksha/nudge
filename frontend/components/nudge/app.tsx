@@ -19,7 +19,7 @@ const TABS = [
 type Tab = (typeof TABS)[number]["id"];
 
 /** The one-screen version, for people who don't want the details. */
-const SIMPLE_PAGE = "/";
+const SIMPLE_PAGE = "/quick";
 
 const TOAST_MS = 3500;
 

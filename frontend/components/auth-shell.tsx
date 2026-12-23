@@ -8,7 +8,6 @@ const AuthGate = dynamic(() => import("@/components/auth-gate").then((m) => m.Au
 
 export function AuthShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  // "/next" is the rebuilt app's temporary address until it moves to "/".
-  if (pathname === "/" || pathname === "/next") return <>{children}</>;
+  if (pathname === "/" || pathname === "/quick") return <>{children}</>;
   return <AuthGate>{children}</AuthGate>;
 }

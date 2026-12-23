@@ -91,8 +91,8 @@ export function StudentRunway() {
     <div className="mx-auto max-w-lg px-4 pb-6">
       <header className="flex items-center justify-between">
         <span className="font-display text-xl font-semibold tracking-tight text-moss">Nudge</span>
-        <Link href="/login" className="-mr-3 flex h-11 items-center px-3 text-sm text-moss hover:underline">
-          Sign in
+        <Link href="/" className="my-1.5 flex h-11 items-center rounded-full border border-moss/50 px-4 text-sm font-medium text-moss hover:bg-moss/5">
+          See the full plan
         </Link>
       </header>
 

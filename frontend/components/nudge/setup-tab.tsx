@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { addEnvelope, addRepeating, editPlan, finishSetup, removeEnvelope, removeFromPlan, setEnvelopeLimit } from "@/lib/nudge/actions";
 import { isDate, shortDay } from "@/lib/nudge/dates";
@@ -128,6 +129,13 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
       >
         Start over (deletes everything)
       </button>
+
+      <p className="mt-3 border-t border-line pt-2 text-sm text-slate">
+        Looking for the earlier version with accounts?{" "}
+        <Link href="/login" className="inline-flex h-11 items-center text-moss underline underline-offset-2">
+          Sign in
+        </Link>
+      </p>
     </>
   );
 }
