@@ -139,7 +139,7 @@ export const setEnvelopeLimit = (state: NudgeState, id: string, limit: number): 
   envelopes: state.envelopes.map((e) => (e.id === id ? { ...e, limit } : e)),
 });
 
-/** Moves its purchases and learned words to Other, which itself can't be removed. */
+/** Moves its purchases, past totals and learned words to Other, which itself can't be removed. */
 export function removeEnvelope(state: NudgeState, id: string): NudgeState {
   if (id === OTHER) return state;
   return {
@@ -147,6 +147,10 @@ export function removeEnvelope(state: NudgeState, id: string): NudgeState {
     envelopes: state.envelopes.filter((e) => e.id !== id),
     log: state.log.map((l) => (l.envelope === id ? { ...l, envelope: OTHER } : l)),
     learned: Object.fromEntries(Object.entries(state.learned).map(([word, to]) => [word, to === id ? OTHER : to])),
+    history: state.history.map((past) => {
+      const { [id]: moved, ...totals } = past.totals;
+      return moved === undefined ? past : { ...past, totals: { ...totals, [OTHER]: add(totals[OTHER] ?? 0, moved) } };
+    }),
   };
 }
 

@@ -11,7 +11,7 @@ const full = ensureWeek(stateWith({
   log: [bought(WED, "coffee", 5), bought(WED, "not logged", 9, "other", "match"), bought(WED, "venmo", -25, "other", "income")],
   goals: [{ id: "g", name: "Trip", amount: 400, date: "2027-03-10" }],
   plans: [{ id: "p", name: "Refund", amount: 30, direction: "in", date: "2027-02-10" }],
-  paydays: ["2027-01-01"], lastMatch: WED, cardOwed: 120.5, lastBackup: "2027-01-02",
+  paydays: ["2027-01-01"], lastMatch: WED, cardOwed: 120.5, lastBackup: "2027-01-02", history: [{ month: "2026-11", totals: { groc: 210.5 } }],
 }), WED);
 
 describe("saving", () => {
@@ -20,9 +20,9 @@ describe("saving", () => {
     expect(saveState(s, full)).toBe(true);
     expect(loadState(s)).toEqual({ status: "ok", state: full });
   });
-  it("still reads data saved before cards and backup dates were added", () => {
-    const { cardOwed, lastBackup, ...old } = full;
-    expect(readState(old)).toEqual({ ...full, cardOwed: null, lastBackup: null });
+  it("still reads data saved before cards, backup dates and history were added", () => {
+    const { cardOwed, lastBackup, history, ...old } = full;
+    expect(readState(old)).toEqual({ ...full, cardOwed: null, lastBackup: null, history: [] });
   });
   it("tells nothing saved apart from damaged data", () => {
     expect(loadState(store())).toEqual({ status: "empty" });
@@ -58,7 +58,7 @@ describe("backup file", () => {
     expect(importBackup('{"app":"nudge","version":2}')).toEqual({ error: "That backup was made by a different version of Nudge." });
   });
   it.each([
-    ["a bad date", { end: "2027-02-31" }], ["a far-off date", { end: "9999-12-31" }], ["a negative card balance", { cardOwed: -5 }], ["a negative bill", { bills: [{ ...full.bills[0], amount: -5 }] }],
+    ["a bad date", { end: "2027-02-31" }], ["a far-off date", { end: "9999-12-31" }], ["a past month that isn't one", { history: [{ month: "2026-13", totals: {} }] }], ["a negative past total", { history: [{ month: "2026-11", totals: { eat: -1 } }] }], ["a negative card balance", { cardOwed: -5 }], ["a negative bill", { bills: [{ ...full.bills[0], amount: -5 }] }],
     ["a monthly bill with no day", { bills: [{ ...full.bills[0], dayOfMonth: undefined }] }], ["a missing list", { log: undefined }],
   ])("refuses one with %s", (_, change) => {
     const text = JSON.stringify({ app: "nudge", version: 1, state: { ...full, ...change } });
