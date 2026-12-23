@@ -55,7 +55,7 @@ export function insights(state: NudgeState, today: string): Insight[] {
     found.push({ kind: "top", text: `${name} is ${share}% of your spending in the last 30 days (${money(total(top[1]))}).` });
   }
 
-  groupBy(typed, (l) => l.text.split(" ")[0])
+  groupBy(typed, (l) => l.text.split(" ")[0].toLowerCase())
     .filter(([word, items]) => word !== "purchase" && items.length >= 3)
     .sort((a, b) => total(b[1]) - total(a[1]))
     .slice(0, 2)
@@ -90,17 +90,17 @@ export function insights(state: NudgeState, today: string): Insight[] {
     }
   }
 
-  for (const [key, items] of groupBy(log.filter((l) => l.kind !== "match"), (l) => l.text)) {
+  for (const [key, items] of groupBy(log.filter((l) => l.kind !== "match"), (l) => l.text.toLowerCase())) {
     if (key === "purchase" || items.length < 2 || state.dismissed.includes(key) || activeCategories(state).some((c) => isAutomatic(c) && c.name.toLowerCase() === key)) continue;
     const [before, last] = [...items].sort((a, b) => a.date.localeCompare(b.date)).slice(-2);
     const gap = daysBetween(before.date, last.date);
     const similar = Math.abs(before.amount - last.amount) <= Math.max(1, before.amount * 0.1);
     if (gap < 26 || gap > 35 || !similar || daysBetween(last.date, today) > 35) continue;
     // Built from the last charge, so one on the 31st keeps that day.
-    const category = makeBill(newId(), capital(key), last.amount, "month", last.date);
+    const category = { ...makeBill(newId(), capital(key), last.amount, "month", last.date), into: last.category };
     found.push({
       kind: "monthly",
-      text: `${capital(key)} (${money(last.amount)}) looks monthly. Add it as a category that pays itself?`,
+      text: `${capital(key)} (${money(last.amount)}) looks monthly. Add it as a repeat?`,
       offer: { key, category: { ...category, next: nextAfter({ ...category, next: last.date }, today) } },
     });
   }

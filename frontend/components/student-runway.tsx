@@ -536,7 +536,7 @@ function Sparkline({ inputs, label }: { inputs: RunwayInputs; label: string }) {
           <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         </svg>
         <span
-          className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-current bg-white"
+          className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-current bg-card"
           style={{ left: `${low.x}%`, top: `${low.y}%` }}
         />
       </div>

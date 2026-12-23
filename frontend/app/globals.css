@@ -6,6 +6,100 @@
   --font-display: "Source Serif 4", Georgia, serif;
   --font-body: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --ink: 22 35 30;
+  --paper: 246 243 236;
+  --card: 255 255 255;
+  --moss: 47 93 80;
+  --moss2: 61 117 104;
+  --clay: 193 98 45;
+  --gold: 201 162 75;
+  --line: 221 214 197;
+  --slate: 91 103 96;
+}
+
+/* The student pages. The signed-in app keeps the colors above. */
+.nudge,
+body:has(.nudge) {
+  color-scheme: light dark;
+  --font-display: ui-serif, "New York", Charter, "Source Serif 4", Cambria, serif; /* not Georgia: its 0 looks like an o */
+  --ink: 26 33 29;
+  --paper: 251 250 248;
+  --card: 255 255 255;
+  --moss: 31 91 69;
+  --moss2: 42 110 85;
+  --clay: 168 67 31;
+  --gold: 233 226 206;
+  --line: 230 227 220;
+  --slate: 95 105 99;
+  --in: 138 148 142; /* money in, on the year chart */
+  --part-1: 23 74 56; /* where it went, biggest first */
+  --part-2: 44 110 85;
+  --part-3: 69 143 113;
+  --part-4: 102 172 141;
+  --part-5: 196 201 197;
+}
+
+@media (prefers-color-scheme: dark) {
+  .nudge,
+  body:has(.nudge) {
+    --ink: 236 239 236;
+    --paper: 16 20 18;
+    --card: 24 29 26;
+    --moss: 111 191 156;
+    --moss2: 140 206 176;
+    --clay: 236 146 108;
+    --gold: 58 55 42;
+    --line: 45 52 48;
+    --slate: 160 171 165;
+    --in: 111 122 116;
+    --part-1: 194 235 216;
+    --part-2: 143 207 178;
+    --part-3: 95 173 140;
+    --part-4: 63 133 104;
+    --part-5: 74 83 78;
+  }
+}
+.nudge {
+  font-variant-numeric: lining-nums;
+}
+.nudge :focus-visible {
+  outline-color: rgb(var(--moss));
+}
+
+@keyframes grow-up {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes grow-across {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes ring {
+  from {
+    stroke-dashoffset: 100;
+  }
+}
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.grow-up {
+  transform-origin: bottom;
+  animation: grow-up 600ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.grow-across {
+  transform-origin: left;
+  animation: grow-across 700ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.ring {
+  animation: ring 900ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.settle {
+  animation: settle 300ms ease-out backwards;
 }
 
 * {
@@ -30,6 +124,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }

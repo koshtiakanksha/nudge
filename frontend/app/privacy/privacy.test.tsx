@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { SetupTab } from "@/components/nudge/setup-tab";
+import { SettingsScreen } from "@/components/nudge/settings-screen";
 import { stateWith, WED } from "@/lib/nudge/fixtures";
 import PrivacyPage from "./page";
 
@@ -14,7 +14,7 @@ it("says first that numbers stay in the browser, and keeps the database for the 
   for (const name of ["Supabase", "Plaid", "Claude"]) expect(signedIn).toContain(name);
 });
 
-it("is linked from Setup", () => {
-  const html = renderToStaticMarkup(<SetupTab state={stateWith()} today={WED} canSave update={nothing} replace={nothing} say={nothing} onDone={nothing} />);
+it("is linked from Settings", () => {
+  const html = renderToStaticMarkup(<SettingsScreen state={stateWith()} today={WED} canSave update={nothing} replace={nothing} say={nothing} onMonth={nothing} />);
   expect(html).toContain('href="/privacy"');
 });

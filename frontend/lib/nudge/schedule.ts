@@ -3,6 +3,7 @@ import { addDays, expandRepeatingEvents } from "../runway";
 import { activeCategories, activeIncomes, isAutomatic, isPutAside } from "./categories";
 import { earlier, later, mondayOf, monthEnd, monthStart, sundayOf } from "./dates";
 import { add } from "./money";
+import { investEvents } from "./invest";
 import { newId, OTHER, type Category, type Frequency, type Goal, type LogItem, type NudgeState, type Per, type RepeatingItem } from "./state";
 
 /** Positive amounts are money in, negative are money out. */
@@ -79,18 +80,20 @@ export function catchUp(state: NudgeState, today: string): { state: NudgeState; 
     if (item.next > today) continue;
     for (const date of datesOf(item, item.next, today)) {
       filled.push({ name: item.name, amount: -item.amount, date });
-      landed.push({ id: newId(), date, text: item.name, amount: item.amount, category: item.id, kind: "bill" });
+      landed.push({ id: newId(), date, text: item.name, amount: item.amount, category: item.into ?? item.id, kind: "bill" });
     }
     due.set(item.id, item.per === "once" ? finished(item) : { ...item, next: nextAfter(item, today) });
   }
   if (filled.length === 0) return { state, filled };
+  // Something that started repeating before setup is already in the balance.
+  const counted = filled.filter((f) => !state.startedOn || f.date >= state.startedOn);
   return {
     state: {
       ...state,
       incomes,
-      categories: state.categories.map((c) => due.get(c.id) ?? c),
+      categories: state.categories.map((c) => due.get(c.id) ?? c).filter((c) => !(c.into && c.removed)), // its category stays
       log: [...state.log, ...landed],
-      balance: add(state.balance, ...filled.map((f) => f.amount)),
+      balance: add(state.balance, ...counted.map((f) => f.amount)),
       paydays: paydays.sort().slice(-KEEP_PAYDAYS),
     },
     filled,
@@ -108,13 +111,13 @@ export const paidInto = (state: NudgeState, id: string, from: string, to: string
   add(...state.log.filter((l) => l.category === id && l.kind !== "planned" && l.kind !== "income" && l.date >= from && l.date <= to).map((l) => l.amount));
 
 /**
- * Savings and investments without a due date are set aside by the end of each week or month, less
+ * Savings (and in older data, investments) without a due date are set aside by the end of each week or month, less
  * what's already been put in, so it doesn't look free to spend.
  */
 function savingToCome(state: NudgeState, today: string, end: string): UpcomingEvent[] {
   const events: UpcomingEvent[] = [];
   for (const item of activeCategories(state)) {
-    if (!isPutAside(item) || isAutomatic(item)) continue;
+    if (!isPutAside(item) || isAutomatic(item) || (item.type === "investing" && state.investGoals)) continue;
     const [start, last] = item.per === "month" ? [monthStart, monthEnd] : [mondayOf, sundayOf];
     let left = Math.max(0, add(item.amount, -paidInto(state, item.id, start(today), today)));
     for (let date = last(today); date <= end; date = last(addDays(date, 1))) {
@@ -142,6 +145,7 @@ export function upcoming(state: NudgeState, today: string): UpcomingEvent[] {
     for (const date of datesOf(item, tomorrow, end)) events.push({ date, amount: -item.amount, name: item.name, kind: isPutAside(item) ? "saving" : "bill" });
   }
   events.push(...savingToCome(state, today, end));
+  events.push(...investEvents(state, today, end, dated(state).filter((c) => c.type === "investing").flatMap((c) => datesOf(c, tomorrow, end).map((date) => ({ date, amount: c.amount })))));
   for (const goal of state.goals) {
     events.push({ date: later(goal.date, today), amount: -goal.amount, name: goal.name, kind: "goal" });
   }

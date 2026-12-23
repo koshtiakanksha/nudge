@@ -5,6 +5,7 @@ import { money } from "@/lib/nudge/money";
 import { keepStorage } from "@/lib/nudge/device";
 import { catchUp, type Filled } from "@/lib/nudge/schedule";
 import { blankState, loadState, saveState, STORAGE_KEY, type NudgeState } from "@/lib/nudge/state";
+import { upgrade } from "@/lib/nudge/upgrade";
 import { ensureWeek } from "@/lib/nudge/week";
 import { localToday } from "@/lib/student-plan";
 
@@ -38,11 +39,11 @@ export function useNudge(say: Say) {
     }
   }, []);
 
-  /** Fills in repeating items up to today and starts a new week if needed, then shows and saves the result. */
+  /** Brings older data up to date, fills in repeating items up to today and starts a new week if needed, then shows and saves the result. */
   const settle = useCallback(
     (state: NudgeState) => {
       const today = localToday();
-      const caught = catchUp(state, today);
+      const caught = catchUp(upgrade(state, today), today);
       const next = caught.state.setupDone ? ensureWeek(caught.state, today) : caught.state;
       if (next !== state) save(next);
       if (caught.filled.length > 0) say(filledText(caught.filled));

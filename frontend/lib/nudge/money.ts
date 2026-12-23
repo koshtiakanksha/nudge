@@ -16,3 +16,9 @@ export function exactMoney(dollars: number): string {
   const text = size.toLocaleString("en-US", Number.isInteger(size) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return `${dollars < 0 ? "-" : ""}$${text}`;
 }
+
+/** A round number of dollars at or above this one: 1, 2 or 5 followed by zeros. */
+export function roundUp(value: number): number {
+  const size = 10 ** Math.floor(Math.log10(Math.max(value, 10)));
+  return [1, 2, 5, 10].map((step) => step * size).find((step) => step >= value)!;
+}

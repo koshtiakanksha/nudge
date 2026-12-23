@@ -1,40 +1,36 @@
 # Nudge
 
-**What's left to spend this week, and will it last the semester?**
+**See what you keep each month.**
 
-Nudge is a money planner for students. You tell it what you have, what's
-coming in and what's going out, and it shows what's left to spend this week
-and how far you could safely go. No account, no bank login, no uploads.
+Nudge is a money tracker for students. Add what comes in, what you spend and
+what you invest, and it shows how much of your income you kept. No account,
+no bank login, no uploads.
 
 **[Open Nudge](https://nudge-three-eta.vercel.app)** · [Just a quick answer](https://nudge-three-eta.vercel.app/quick)
 
 ## The student app
 
-- **This week:** what's left of your budget, the most you could safely
-  spend, quick add ("coffee 4.50", or "+25 venmo" for money back), and a
-  check against your real bank balance. Quick add knows about 200 US stores,
-  forgives typos, and remembers your corrections. Type just "37" to sort it
-  later.
-- **Plan:** where your money is heading, how sure that is, your tightest
-  day, goals, and what's coming week by week.
-- **History:** income, savings, investments and spending, for a month or a
-  whole year, with your repeat purchases. You can type in totals for months
-  from before Nudge. They're only for looking back and never change your
-  balance.
-- **Setup:** balance, credit card owed (optional), cushion, backup, and the
-  same four sections with what they come to in a usual month. Savings is
-  income minus spending and investments. A category with a due date pays
-  itself. Income and categories can also be one-time: a future date goes in the plan,
-  a past one only in History.
+- **This month:** the share of income you kept, what came in, was spent and
+  invested, and every entry by day. Arrows go back to earlier months. On the
+  1st, three cards sum up the month before.
+- **Add:** spent, in or invest. It picks the category from your past entries,
+  or from about 200 US stores it knows. Any past date works, and an entry can
+  repeat weekly, every 2 weeks or monthly. For an older month you can
+  also type one total for each category.
+- **Insights:** the year in bars, where a month's money went, up to three
+  notes, and where your money is heading.
+- **Settings:** an optional monthly budget and invest goal, balance and card,
+  repeats, categories, things you're saving up for, a check against your real
+  bank balance, and backup.
 - **Quick page (`/quick`):** fill in a few blanks and see whether your
   money lasts. Nothing else to set up.
 
 You can add it to your Home Screen, where it opens full screen and works
-with no signal. Setup has the steps for iPhone.
+with no signal. Settings has the steps for iPhone.
 
 Your numbers stay in your browser (localStorage) and are never sent to a
 server. That also means they don't sync between devices and a browser can
-clear them, so Setup has Export and Import to keep a backup file.
+clear them, so Settings has Export and Import to keep a backup file.
 
 Browsers also keep data separately for each web address, so a preview or
 `localhost` starts empty. Those copies say so and can move their numbers to the
@@ -43,20 +39,19 @@ every version saved it, so an update can't lose any.
 
 ### How the numbers work
 
-- **What's left to spend** is your everyday budget minus what you've logged.
-- **The safe maximum** is the most you can spend each week, at a steady
-  pace, without the end of this week or any later day dropping below your
-  cushion. It counts every bill and payday in the plan. It is set when the
-  week starts and only changes if your plan does, so overspending shows up
-  instead of quietly lowering the target.
-- **"Go easy until Saturday"** appears when the week works out overall but
-  the money isn't all there yet, such as rent on Friday and pay on Saturday.
-- **The forecast** follows your budget. After two weeks of logged
-  spending it moves halfway towards what you actually spend. The line
-  includes an average for surprise costs.
-- **How sure** comes from 300 simulated versions of the rest of your plan,
-  with spending that varies and occasional surprise costs. The shaded range
-  covers 8 in 10 of them. It's an estimate, not a promise.
+- **Kept** is income minus spending and investments. Money put into savings
+  counts as kept.
+- **Waiting to invest:** what you don't invest of your monthly goal carries
+  over. It's set aside in the forecast, and new investments pay it off first.
+- **Dates before you started** only count when looking back, because your
+  starting balance already includes them.
+- **The forecast** follows your budget. After two weeks of entries it moves
+  halfway towards what you actually spend, and without a budget it uses only
+  that. It includes an average for surprise costs. It's an estimate, not a
+  promise.
+
+`lib/nudge/week.ts` still works out a safe amount for each week, but no
+screen shows it now.
 
 The maths is plain TypeScript in `frontend/lib/nudge/` and
 `frontend/lib/runway.ts`. It works in whole cents and has no AI in it.
@@ -246,7 +241,7 @@ nudge/
 │   └── .env.example
 ├── frontend/                  Next.js 14 (App Router) + TypeScript
 │   ├── app/                     One folder per route (page.tsx); / and /quick are the student pages
-│   ├── components/nudge/        Student app: This week, Plan and Setup tabs
+│   ├── components/nudge/        Student app: This month, Add, Insights and Settings
 │   ├── components/              Quick page and shared UI for the signed-in app
 │   ├── lib/nudge/               Student app maths and saving, with tests
 │   ├── lib/                      runway.ts (run-out maths), api.ts (typed fetch client), format.ts

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { X } from "lucide-react";
 import { cn } from "@/lib/format";
 import type { Category, Per } from "@/lib/nudge/state";
 import { parseMoney } from "@/lib/student-plan";
@@ -9,31 +8,31 @@ import { parseMoney } from "@/lib/student-plan";
 export const AMOUNT_ERROR = "Enter an amount like 120 or 120.50";
 
 // 16px text stops iPhones from zooming in when a field is tapped.
-const CONTROL = "h-11 w-full min-w-0 rounded-md border border-line bg-white px-3 text-base text-ink placeholder:text-slate/60";
+const CONTROL = "h-11 w-full min-w-0 rounded-md border border-line bg-card px-3 text-base text-ink placeholder:text-slate/60";
 
 export function Card({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("rounded-lg border border-line bg-white/60 p-4", className)}>{children}</div>;
+  return <div className={cn("rounded-lg border border-line bg-card p-5", className)}>{children}</div>;
 }
 
 export function Heading({ children }: { children: React.ReactNode }) {
-  return <h2 className="mb-2 mt-6 font-display text-lg font-semibold">{children}</h2>;
+  return <h2 className="mb-3 mt-10 text-sm font-medium text-slate">{children}</h2>;
 }
 
-/** The four sections, in the order they're shown. Income isn't a category, so it isn't here. */
+/** What a category is for. Income isn't a category, so it isn't here. */
 export const TYPES: { type: Category["type"]; title: string }[] = [
-  { type: "saving", title: "Savings" },
-  { type: "investing", title: "Investments" },
   { type: "spending", title: "Spending" },
+  { type: "investing", title: "Investments" },
+  { type: "saving", title: "Savings" },
 ];
 
 export const PER_TEXT: Record<Per, string> = { week: "week", biweekly: "2 weeks", month: "month", once: "one time" };
 
-/** How much of an amount is used. Full and orange when it's over. */
-export function Meter({ used, of, over }: { used: number; of: number; over: boolean }) {
+/** Thin bar for how much of a goal or budget is used. Orange when it's over a limit. */
+export function Meter({ used, of, over = false }: { used: number; of: number; over?: boolean }) {
   const share = over ? 1 : of > 0 ? Math.min(1, Math.max(0, used / of)) : 0;
   return (
-    <div aria-hidden className="mt-1.5 h-2 overflow-hidden rounded-full bg-line">
-      <div className={cn("h-full rounded-full", over ? "bg-clay" : "bg-moss")} style={{ width: `${share * 100}%` }} />
+    <div aria-hidden className="mt-2 h-1 overflow-hidden rounded-full bg-line">
+      <div className={cn("grow-across h-full rounded-full", over ? "bg-clay" : "bg-moss")} style={{ width: `${share * 100}%` }} />
     </div>
   );
 }
@@ -43,8 +42,8 @@ export function Button({ primary, className, ...props }: React.ButtonHTMLAttribu
     <button
       type="button"
       className={cn(
-        "h-11 rounded-md border px-4 text-base font-medium",
-        primary ? "border-moss bg-moss text-paper hover:bg-moss2" : "border-moss/50 text-moss hover:bg-moss/5",
+        "h-11 rounded-full border px-5 text-base font-medium transition-colors",
+        primary ? "border-moss bg-moss text-paper hover:bg-moss2" : "border-line text-ink hover:border-moss/50",
         className
       )}
       {...props}
@@ -52,16 +51,30 @@ export function Button({ primary, className, ...props }: React.ButtonHTMLAttribu
   );
 }
 
-export function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
+/** A plain word that does something. */
+export function TextButton({ className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" className={cn("h-11 text-sm font-medium text-moss underline-offset-4 hover:underline", className)} {...props} />;
+}
+
+/** Choices as plain words. Tapping the chosen one again clears it, if that's allowed. */
+export function Chips<T extends string>({ label, options, value, onChange }: { label: string; options: { id: T; name: string }[]; value: T | null; onChange: (value: T) => void }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={`Remove ${label}`}
-      className="-mr-3 flex h-11 w-11 shrink-0 items-center justify-center text-slate hover:text-clay"
-    >
-      <X size={18} />
-    </button>
+    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+      {options.map(({ id, name }) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={value === id}
+          onClick={() => onChange(id)}
+          className={cn(
+            "h-11 max-w-full truncate rounded-full border px-4 text-[15px] transition-colors",
+            value === id ? "border-moss bg-moss font-medium text-paper" : "border-line bg-card text-ink hover:border-moss/50"
+          )}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
   );
 }
 
