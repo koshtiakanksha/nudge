@@ -312,7 +312,13 @@ export function readState(value: unknown): NudgeState | null {
 
 // --- Saving in this browser -----------------------------------------------
 
+/**
+ * Never change this key. A new one would hide anything saved by an older page
+ * that's still open or stored for offline use. When the format changes, raise
+ * FORMAT, teach readState the old one, and add a sample to saved-formats.test.ts.
+ */
 export const STORAGE_KEY = "nudge.app.v3";
+const FORMAT = 3;
 /** Earlier formats, newest first: with Coming up items, and with bills and envelopes. Read once and never written, so they're still there if anything goes wrong. */
 export const OLD_KEYS = ["nudge.app.v2", "nudge.app.v1"];
 type Store = Pick<Storage, "getItem" | "setItem">;
@@ -329,21 +335,28 @@ export function deleteOldCopy(): void {
 /** False if the browser won't let us save (storage blocked or full). */
 export function saveState(store: Store, state: NudgeState): boolean {
   try {
-    store.setItem(STORAGE_KEY, JSON.stringify(state));
+    store.setItem(STORAGE_KEY, JSON.stringify({ format: FORMAT, ...state }));
     return true;
   } catch {
     return false;
   }
 }
 
-/** "unreadable" is separate from "empty" so the page can warn before saving over damaged data. */
-export type Loaded = { status: "ok"; state: NudgeState } | { status: "empty" | "unreadable" };
+/**
+ * "unreadable" is separate from "empty" so the page can warn before saving over
+ * damaged data. "newer" was saved by a later version than this page, which would
+ * lose whatever it doesn't know about.
+ */
+export type Loaded = { status: "ok"; state: NudgeState } | { status: "empty" | "unreadable" | "newer" };
 
 export function loadState(store: Store): Loaded {
   try {
     const saved = [STORAGE_KEY, ...OLD_KEYS].map((key) => store.getItem(key)).find((text) => text !== null) ?? null;
     if (saved === null) return { status: "empty" };
-    const state = readState(JSON.parse(saved));
+    const value: unknown = JSON.parse(saved);
+    const format = (value as Fields | null)?.format;
+    if (typeof format === "number" && format > FORMAT) return { status: "newer" };
+    const state = readState(value);
     return state ? { status: "ok", state } : { status: "unreadable" };
   } catch {
     return { status: "unreadable" };
@@ -352,7 +365,7 @@ export function loadState(store: Store): Loaded {
 
 // --- Backup file ------------------------------------------------------------
 
-const BACKUP_VERSION = 3;
+const BACKUP_VERSION = FORMAT;
 const OLD_VERSIONS: unknown[] = [1, 2]; // readState turns their bills, envelopes and Coming up items into what they are now
 const BACKUP_DAYS = 7;
 
@@ -368,6 +381,9 @@ export function exportBackup(state: NudgeState, today: string): { fileName: stri
     text: JSON.stringify({ app: "nudge", version: BACKUP_VERSION, exportedOn: today, state: { ...state, lastBackup: today } }, null, 2),
   };
 }
+
+/** For handing everything to another address. Not a backup, so it doesn't count as one. */
+export const handOver = (state: NudgeState) => JSON.stringify({ app: "nudge", version: BACKUP_VERSION, state });
 
 export function importBackup(fileText: string): { state: NudgeState } | { error: string } {
   const notBackup = { error: "That isn't a Nudge backup file." };

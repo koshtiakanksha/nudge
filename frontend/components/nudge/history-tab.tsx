@@ -7,15 +7,16 @@ import { addMonths, deletePastMonth, firstMonth, monthName, monthOf, monthsToAdd
 import { exactMoney, money } from "@/lib/nudge/money";
 import { OTHER, type NudgeState } from "@/lib/nudge/state";
 import { parseMoney } from "@/lib/student-plan";
+import { ItemList } from "./item-list";
 import { AMOUNT_ERROR, Button, Card, Heading, Meter, SelectField, TextField } from "./ui";
-import type { Update } from "./use-nudge";
+import type { Say, Update } from "./use-nudge";
 import { YearChart } from "./year-chart";
 
 interface Props {
   state: NudgeState;
   today: string;
   update: Update;
-  say: (message: string) => void;
+  say: Say;
 }
 
 export function HistoryTab(props: Props) {
@@ -72,11 +73,17 @@ export function HistoryTab(props: Props) {
             current={month === now}
             onType={toAdd.includes(month) || monthSpending(state, month).source === "typed" ? () => setTyping(month) : null}
             onDelete={() => {
-              if (!window.confirm(`Delete the totals for ${monthName(month)}?`)) return;
               update((s) => deletePastMonth(s, month));
-              say(`Deleted ${monthName(month)}.`);
+              say(`Deleted the totals for ${monthName(month)}.`, true);
             }}
           />
+          {state.log.some((l) => monthOf(l.date) === month) && (
+            <>
+              <Heading>Logged in {monthName(month)}</Heading>
+              {monthSpending(state, month).source === "typed" && <p className="mb-2 text-sm text-slate">The totals you typed are used instead of these.</p>}
+              <ItemList key={month} {...props} month={month} />
+            </>
+          )}
         </>
       )}
       {toAdd.length > 0 && (

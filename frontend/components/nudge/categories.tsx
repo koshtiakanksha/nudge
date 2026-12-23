@@ -10,7 +10,7 @@ import { newId, OTHER, type Category, type NudgeState, type Per } from "@/lib/nu
 import { parseMoney } from "@/lib/student-plan";
 import { firstDay, inRange, lastDay, oneTimeAdded, oneTimeNote } from "./one-time";
 import { AMOUNT_ERROR, Button, Card, PER_TEXT, SelectField, TextField } from "./ui";
-import type { Update } from "./use-nudge";
+import type { Say, Update } from "./use-nudge";
 
 const NEW = "new";
 
@@ -18,7 +18,7 @@ interface Props {
   state: NudgeState;
   today: string;
   update: Update;
-  say: (message: string) => void;
+  say: Say;
 }
 
 /** One list for everything money goes to. Tap one to change it. */
@@ -134,7 +134,7 @@ export function CategoryForm({ category, today, end, update, say, close }: Omit<
         <Button
           onClick={() => {
             update((s, day) => removeCategory(s, category.id, day));
-            say(`Removed ${category.name}.`);
+            say(`Removed ${category.name}.`, true);
             close();
           }}
         >

@@ -2,30 +2,28 @@
 
 import { useId, useRef, useState } from "react";
 import { cn } from "@/lib/format";
-import { answerGoal, canMove, deleteLogItem, editLogItem, logIncome, logPurchase, logUnsorted, matchBank, sortItem, toSort } from "@/lib/nudge/actions";
+import { answerGoal, logIncome, logPurchase, logUnsorted, matchBank, sortItem, toSort } from "@/lib/nudge/actions";
 import { loggable } from "@/lib/nudge/categories";
-import { earlier, isDate, shortDay } from "@/lib/nudge/dates";
+import { shortDay } from "@/lib/nudge/dates";
 import { actualPerWeek, budgetPerWeek } from "@/lib/nudge/forecast";
 import { categoryUse } from "@/lib/nudge/insights";
 import { add, exactMoney, money } from "@/lib/nudge/money";
-import { categoryFor, nameToLearn, OLDEST_DAYS, parsePurchase, recognize, UNNAMED, usedBefore, type Purchase } from "@/lib/nudge/quick-add";
+import { categoryFor, nameToLearn, parsePurchase, recognize, UNNAMED, usedBefore, type Purchase } from "@/lib/nudge/quick-add";
 import { awaitingAnswer } from "@/lib/nudge/schedule";
-import { backupDue, type Category, type Goal, type LogItem, type NudgeState } from "@/lib/nudge/state";
+import { backupDue, type Category, type Goal, type NudgeState } from "@/lib/nudge/state";
 import { thisWeek } from "@/lib/nudge/week";
-import { goEasyText, hero, loggedText, matchText, readAs, reasonFor, recentItems } from "@/lib/nudge/week-view";
-import { addDays } from "@/lib/runway";
+import { goEasyText, hero, loggedText, matchText, readAs, reasonFor } from "@/lib/nudge/week-view";
 import { parseMoney } from "@/lib/student-plan";
+import { ItemList } from "./item-list";
 import { ExportButton } from "./setup-tab";
-import { AMOUNT_ERROR, Button, Card, Heading, Meter, PER_TEXT, RemoveButton, SelectField, TextField } from "./ui";
-import type { Update } from "./use-nudge";
-
-const RECENT = 8;
+import { AMOUNT_ERROR, Button, Card, Heading, Meter, PER_TEXT, TextField } from "./ui";
+import type { Say, Update } from "./use-nudge";
 
 interface Props {
   state: NudgeState;
   today: string;
   update: Update;
-  say: (message: string) => void;
+  say: Say;
 }
 
 export function WeekTab(props: Props) {
@@ -42,7 +40,7 @@ export function WeekTab(props: Props) {
       <Heading>Match your bank</Heading>
       <BankMatch {...props} />
       <Heading>Recent</Heading>
-      <Recent {...props} />
+      {props.state.log.length === 0 ? <Card className="text-sm text-slate">Nothing yet. Try &quot;coffee 5&quot; above.</Card> : <ItemList {...props} />}
     </>
   );
 }
@@ -114,7 +112,7 @@ function Line({ label, amount }: { label: string; amount: string }) {
 function GoalQuestions({ state, today, update, say }: Props) {
   const answer = (goal: Goal, happened: boolean) => {
     update((s, day) => answerGoal(s, goal.id, happened, day));
-    say(happened ? `Took ${exactMoney(goal.amount)} off your balance.` : `Dropped ${goal.name} from your plan.`);
+    say(happened ? `Took ${exactMoney(goal.amount)} off your balance.` : `Dropped ${goal.name} from your plan.`, true);
   };
   return (
     <>
@@ -374,100 +372,5 @@ function BankMatch({ state, today, update, say }: Props) {
         </p>
       )}
     </Card>
-  );
-}
-
-function Recent({ state, today, update, say }: Props) {
-  const [editing, setEditing] = useState<string | null>(null);
-  const [shown, setShown] = useState(RECENT);
-  const items = recentItems(state, shown);
-  if (items.length === 0) return <Card className="text-sm text-slate">Nothing yet. Try &quot;coffee 5&quot; above.</Card>;
-  const categoryOf = (item: LogItem) => state.categories.find((c) => c.id === item.category);
-  const label = (item: LogItem) => {
-    if (item.unsorted) return "To sort";
-    if (item.kind === "planned") return "Planned";
-    if (item.historyOnly) return "History only";
-    if (item.kind === "income") return item.source ? "Added automatically" : "Extra money";
-    const category = categoryOf(item);
-    if (item.kind === "bill") return category?.type === "saving" ? "Saved automatically" : "Paid automatically";
-    return category?.name ?? "Other";
-  };
-  return (
-    <>
-      <p className="mb-2 text-sm text-slate">Tap one to change it, like a bill that wasn&apos;t what you expected.</p>
-      <Card className="py-1">
-        <ul className="divide-y divide-line">
-          {items.map((item) => (
-            <li key={item.id} className="py-1">
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  aria-expanded={editing === item.id}
-                  aria-label={`Edit ${item.text}`}
-                  onClick={() => setEditing(editing === item.id ? null : item.id)}
-                  className="flex min-h-11 min-w-0 flex-1 items-center gap-3 py-1 text-left"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block break-words">{item.text}</span>
-                    <span className="block text-sm text-slate">
-                      {label(item)} · {shortDay(item.date)}
-                    </span>
-                  </span>
-                  <span className="tabular-nums">{item.amount < 0 ? `+${exactMoney(-item.amount)}` : exactMoney(item.amount)}</span>
-                </button>
-                <RemoveButton
-                  label={item.text}
-                  onClick={() => {
-                    update((s, day) => deleteLogItem(s, item.id, day));
-                    say(`Deleted ${item.text}, ${exactMoney(Math.abs(item.amount))}.`);
-                  }}
-                />
-              </div>
-              {editing === item.id && <EditItem item={item} state={state} today={today} update={update} say={say} close={() => setEditing(null)} />}
-            </li>
-          ))}
-        </ul>
-        {state.log.length > shown && (
-          <button type="button" onClick={() => setShown(shown + RECENT)} className="h-11 w-full border-t border-line text-sm text-moss underline underline-offset-2">
-            Show more
-          </button>
-        )}
-      </Card>
-    </>
-  );
-}
-
-export function EditItem({ item, state, today, update, say, close }: Props & { item: LogItem; close: () => void }) {
-  const [amount, setAmount] = useState(String(Math.abs(item.amount)));
-  const [date, setDate] = useState(item.date);
-  const [category, setCategory] = useState(item.category);
-  const [tried, setTried] = useState(false);
-  const value = parseMoney(amount);
-  const first = earlier(item.date, addDays(today, -OLDEST_DAYS));
-  const wrongDate = !isDate(date) || date > today ? "Pick today or earlier." : date < first ? `Pick a date from ${shortDay(first)} on.` : null;
-
-  const save = (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!value || wrongDate) return setTried(true);
-    update((s, day) => editLogItem(s, item.id, { amount: item.amount < 0 ? -value : value, date, category }, day));
-    const learns = category !== item.category && item.kind !== "match" && item.amount > 0 && nameToLearn(state, item.text);
-    say(learns ? "Saved. I'll remember that category." : "Saved.");
-    close();
-  };
-
-  return (
-    <form onSubmit={save} noValidate aria-label={`Edit ${item.text}`} className="grid grid-cols-2 gap-3 pb-3 pt-1">
-      <TextField label="Amount" inputMode="decimal" maxLength={14} value={amount} error={tried && !value ? AMOUNT_ERROR : null} onChange={setAmount} />
-      <TextField label="Date" type="date" min={first} max={today} value={date} error={tried ? wrongDate : null} onChange={setDate} />
-      {canMove(item) && (
-        <div className="col-span-2">
-          <SelectField label="Category" value={category} options={Object.fromEntries(state.categories.filter((c) => c.id === item.category || loggable(state).includes(c)).map((c) => [c.id, c.name]))} onChange={setCategory} />
-        </div>
-      )}
-      <Button primary type="submit">
-        Save
-      </Button>
-      <Button onClick={close}>Cancel</Button>
-    </form>
   );
 }

@@ -4,13 +4,15 @@ import { describe, expect, it } from "vitest";
 import { bought, stateWith, WED } from "@/lib/nudge/fixtures";
 import type { NudgeState } from "@/lib/nudge/state";
 import { makeBill, makeRepeating } from "@/lib/nudge/schedule";
+import { Arrived } from "./address";
 import { SortBadge } from "./app";
 import { CategoryForm } from "./categories";
 import { oneTimeNote } from "./one-time";
 import { HistoryTab, Month, PastMonthForm, Year } from "./history-tab";
-import { PlanTab } from "./plan-tab";
-import { SetupTab } from "./setup-tab";
-import { EditItem, WeekTab } from "./week-tab";
+import { GoalForm, PlanTab } from "./plan-tab";
+import { IncomeForm, SetupTab, Stores } from "./setup-tab";
+import { EditItem } from "./item-list";
+import { WeekTab } from "./week-tab";
 
 const nothing = () => {};
 const textOf = (html: string) =>
@@ -145,4 +147,39 @@ describe("This week", () => {
     expect(html).toContain('<option value="eat" selected="">Eating out</option>');
     expect(renderToStaticMarkup(<EditItem item={{ ...item, kind: "planned" }} state={stateWith()} today={WED} update={nothing} say={nothing} close={nothing} />)).not.toContain("Category");
   });
+});
+
+describe("changing and deleting", () => {
+  const props = { today: WED, update: nothing, say: nothing };
+  it("starts an income from its saved values", () => {
+    const html = renderToStaticMarkup(<IncomeForm {...props} income={stateWith().incomes[0]} end="2027-05-15" close={nothing} />);
+    for (const value of ["Pay", "400", "2027-01-15"]) expect(html).toContain(`value="${value}"`);
+    expect(textOf(html)).toMatch(/Save Remove/);
+  });
+  it("starts a goal from its saved values", () => {
+    const html = renderToStaticMarkup(<GoalForm {...props} state={stateWith()} goal={{ id: "g", name: "Trip", amount: 300, date: "2027-03-10" }} close={nothing} />);
+    for (const value of ["Trip", "300", "2027-03-10"]) expect(html).toContain(`value="${value}"`);
+    expect(textOf(html)).toMatch(/Save Remove/);
+  });
+  it("lets a purchase be renamed", () => {
+    expect(renderToStaticMarkup(<EditItem {...props} item={bought(WED, "cofee", 5)} state={stateWith()} close={nothing} />)).toContain('value="cofee"');
+  });
+  it("lists remembered stores, and only when there are any", () => {
+    expect(textOf(renderToStaticMarkup(<Stores {...props} state={stateWith({ learned: { walmart: "groc" } })} />))).toContain("Remembered stores (1)");
+    expect(setupTab({ learned: { walmart: "groc" } })).toContain('aria-label="Remove walmart"');
+    expect(textOf(setupTab())).not.toContain("Remembered stores");
+  });
+  it("shows a month's items in History, where they can be changed", () => {
+    const log = [bought(WED, "tacos", 9), bought("2026-12-30", "older", 4)];
+    const html = renderToStaticMarkup(<HistoryTab {...props} state={stateWith({ log })} />);
+    expect(html).toContain('aria-label="Edit tacos"');
+    expect(html).not.toContain("older");
+  });
+});
+
+it("says what numbers from a test copy would replace", () => {
+  const arrived = stateWith({ balance: 1200.5, log: [bought(WED, "tacos", 9)] });
+  const show = (here: NudgeState | null) => textOf(renderToStaticMarkup(<Arrived arrived={arrived} here={here} onUse={nothing} onKeep={nothing} />));
+  expect(show(stateWith())).toContain("Coming in: $1,200.50 balance, 1 item logged. This replaces what's here: $3,000 balance, 0 items logged.");
+  expect(show(null)).not.toContain("replaces");
 });

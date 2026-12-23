@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addIncome, removeCategory, removeIncome, saveCategory } from "./actions";
+import { saveIncome, removeCategory, removeIncome, saveCategory } from "./actions";
 import { bought, stateWith, WED } from "./fixtures";
 import { forecast } from "./forecast";
 import { addMonths, deletePastMonth, firstMonth, monthName, monthSpending, monthsToAdd, monthView, savePastMonth, yearView } from "./history";
@@ -158,7 +158,7 @@ describe("money in and left over", () => {
 
 describe("one-time items in the past", () => {
   const laptop = saveCategory(stateWith(), makeBill("lap", "Laptop", 900, "once", "2026-11-03"), WED);
-  const state = addIncome(laptop, makeRepeating("g", "Grant", 500, "once", "2026-11-04"), WED);
+  const state = saveIncome(laptop, makeRepeating("g", "Grant", 500, "once", "2026-11-04"), WED);
   it("show in their month only", () => {
     const view = monthView(state, NOV);
     expect(view).toMatchObject({ earned: 500, spent: 900, left: -400, income: [{ name: "Grant", amount: 500 }] });

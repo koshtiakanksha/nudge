@@ -29,3 +29,8 @@ export async function saveFile(fileName: string, text: string): Promise<boolean>
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000); // some browsers read it after the click
   return true;
 }
+
+/** Asks the browser not to clear what's saved when it needs space. It may say no, so backups still matter. */
+export function keepStorage(): void {
+  navigator.storage?.persist?.().catch(() => {});
+}
