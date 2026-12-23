@@ -3,12 +3,13 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/format";
-import { addMonths, deletePastMonth, firstMonth, monthName, monthOf, monthsToAdd, monthSpending, monthView, savePastMonth } from "@/lib/nudge/history";
+import { addMonths, deletePastMonth, firstMonth, monthName, monthOf, monthsToAdd, monthSpending, monthView, savePastMonth, yearView } from "@/lib/nudge/history";
 import { exactMoney, money } from "@/lib/nudge/money";
 import type { NudgeState } from "@/lib/nudge/state";
 import { parseMoney } from "@/lib/student-plan";
 import { AMOUNT_ERROR, Button, Card, Heading, SelectField, TextField } from "./ui";
 import type { Update } from "./use-nudge";
+import { YearChart } from "./year-chart";
 
 interface Props {
   state: NudgeState;
@@ -21,6 +22,8 @@ export function HistoryTab(props: Props) {
   const { state, today, update, say } = props;
   const now = monthOf(today);
   const [month, setMonth] = useState(now);
+  const [view, setView] = useState<"month" | "year">("month");
+  const first = firstMonth(state, today);
   /** The month being typed in, or null when the form is closed. */
   const [typing, setTyping] = useState<string | null>(null);
   const toAdd = monthsToAdd(state, today);
@@ -41,24 +44,98 @@ export function HistoryTab(props: Props) {
   return (
     <>
       <h1 className="font-display text-2xl font-semibold leading-tight">History</h1>
-      <Arrows label={monthName(month)} back={month > firstMonth(state, today)} next={month < now} move={(by) => setMonth(addMonths(month, by))} />
-      <Month
-        state={state}
-        month={month}
-        current={month === now}
-        onType={toAdd.includes(month) || monthSpending(state, month).source === "typed" ? () => setTyping(month) : null}
-        onDelete={() => {
-          if (!window.confirm(`Delete the totals for ${monthName(month)}?`)) return;
-          update((s) => deletePastMonth(s, month));
-          say(`Deleted ${monthName(month)}.`);
-        }}
-      />
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        {(["month", "year"] as const).map((option) => (
+          <Button key={option} primary={view === option} aria-pressed={view === option} onClick={() => setView(option)}>
+            {option === "month" ? "Month" : "Year"}
+          </Button>
+        ))}
+      </div>
+      {view === "year" ? (
+        <Year
+          state={state}
+          today={today}
+          year={month.slice(0, 4)}
+          first={first}
+          move={(by) => setMonth(clampMonth(addMonths(month, by * 12), first, now))}
+          onOpen={(opened) => {
+            setMonth(opened);
+            setView("month");
+          }}
+        />
+      ) : (
+        <>
+          <Arrows label={monthName(month)} back={month > first} next={month < now} move={(by) => setMonth(addMonths(month, by))} />
+          <Month
+            state={state}
+            month={month}
+            current={month === now}
+            onType={toAdd.includes(month) || monthSpending(state, month).source === "typed" ? () => setTyping(month) : null}
+            onDelete={() => {
+              if (!window.confirm(`Delete the totals for ${monthName(month)}?`)) return;
+              update((s) => deletePastMonth(s, month));
+              say(`Deleted ${monthName(month)}.`);
+            }}
+          />
+        </>
+      )}
       {toAdd.length > 0 && (
         <Button className="mt-6 w-full" onClick={() => setTyping(toAdd[0])}>
           Add a past month
         </Button>
       )}
       <p className="mt-3 text-sm text-slate">Everyday spending only. Rent, bills and planned items aren&apos;t included.</p>
+    </>
+  );
+}
+
+const clampMonth = (month: string, first: string, last: string) => (month < first ? first : month > last ? last : month);
+
+interface YearProps {
+  state: NudgeState;
+  today: string;
+  year: string;
+  first: string;
+  move: (by: 1 | -1) => void;
+  onOpen: (month: string) => void;
+}
+
+export function Year({ state, today, year, first, move, onOpen }: YearProps) {
+  const view = yearView(state, year, today);
+  const { stats } = view;
+  const row = "flex items-baseline justify-between gap-3 py-2.5";
+  return (
+    <>
+      <Arrows label={year} back={year > first.slice(0, 4)} next={year < today.slice(0, 4)} move={move} />
+      <Card>
+        <YearChart view={view} onOpen={onOpen} />
+      </Card>
+      <Card className="mt-3 py-1">
+        {stats ? (
+          <dl className="divide-y divide-line">
+            <div className={row}>
+              <dt>
+                Monthly average <span className="text-sm text-slate">{stats.count} finished {stats.count === 1 ? "month" : "months"}</span>
+              </dt>
+              <dd className="font-semibold tabular-nums">{money(stats.average)}</dd>
+            </div>
+            <div className={row}>
+              <dt>
+                Biggest <span className="text-sm text-slate">{monthName(stats.biggest.month)}</span>
+              </dt>
+              <dd className="tabular-nums">{money(stats.biggest.total)}</dd>
+            </div>
+            <div className={row}>
+              <dt>
+                Smallest <span className="text-sm text-slate">{monthName(stats.smallest.month)}</span>
+              </dt>
+              <dd className="tabular-nums">{money(stats.smallest.total)}</dd>
+            </div>
+          </dl>
+        ) : (
+          <p className="py-2.5 text-sm text-slate">The average shows up once a month is finished, or you add a past one.</p>
+        )}
+      </Card>
     </>
   );
 }

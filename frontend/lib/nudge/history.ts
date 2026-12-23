@@ -1,6 +1,7 @@
 /** Looking back at past months. Nothing here changes the balance or this week. Months are "YYYY-MM". */
 import { add } from "./money";
-import { isEveryday, type Envelope, type LogItem, type NudgeState, type PastMonth } from "./state";
+import { roundUp } from "./plan-view";
+import { isEveryday, OTHER, type Envelope, type LogItem, type NudgeState, type PastMonth } from "./state";
 
 const REPEATS = 3;
 const MONTHS_TO_PICK = 24;
@@ -92,4 +93,57 @@ export function monthView(state: NudgeState, month: string): MonthView {
 export function firstMonth(state: NudgeState, today: string): string {
   const months = [...state.history.map((past) => past.month), ...state.log.filter(isEveryday).map((l) => monthOf(l.date))];
   return months.reduce((first, month) => (month < first ? month : first), monthOf(today));
+}
+
+// --- One year -----------------------------------------------------------------------
+
+/** Colors run out after this many envelopes, so any more are drawn as part of Other. */
+const GROUPS = 6;
+
+export interface YearMonth {
+  month: string;
+  source: MonthSpending["source"];
+  total: number;
+  /** Dollars for each of the view's groups. Never negative, so they can be drawn. */
+  parts: number[];
+  future: boolean;
+}
+
+export interface YearView {
+  /** Envelopes in their usual order, with Other last. */
+  groups: { id: string; name: string }[];
+  months: YearMonth[];
+  /** Amounts with a gridline, from $0 up. */
+  ticks: number[];
+  /** Finished months only, since this one is still going. Null if there are none. */
+  stats: { average: number; count: number; biggest: YearMonth; smallest: YearMonth } | null;
+}
+
+export function yearView(state: NudgeState, year: string, today: string): YearView {
+  const named = state.envelopes.filter((e) => e.id !== OTHER).slice(0, GROUPS);
+  const rest = state.envelopes.filter((e) => !named.includes(e));
+  const now = monthOf(today);
+  const months = Array.from({ length: 12 }, (_, i): YearMonth => {
+    const month = addMonths(`${year}-01`, i);
+    const { source, total, byEnvelope } = monthSpending(state, month);
+    const parts = [...named.map((e) => byEnvelope[e.id]), add(...rest.map((e) => byEnvelope[e.id]))].map((amount) => Math.max(0, amount));
+    return { month, source, total, parts, future: month > now };
+  });
+  const highest = Math.max(1, ...months.map((m) => add(...m.parts)));
+  const step = roundUp(highest / 4);
+  const done = months.filter((m) => m.source && m.month < now);
+  return {
+    groups: [...named.map(({ id, name }) => ({ id, name })), { id: OTHER, name: state.envelopes.find((e) => e.id === OTHER)?.name ?? "Other" }],
+    months,
+    ticks: Array.from({ length: Math.ceil(highest / step) + 1 }, (_, i) => i * step),
+    stats:
+      done.length === 0
+        ? null
+        : {
+            average: add(...done.map((m) => m.total)) / done.length,
+            count: done.length,
+            biggest: done.reduce((a, b) => (b.total > a.total ? b : a)),
+            smallest: done.reduce((a, b) => (b.total < a.total ? b : a)),
+          },
+  };
 }

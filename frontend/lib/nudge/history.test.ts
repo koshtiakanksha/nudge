@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { removeEnvelope } from "./actions";
 import { bought, stateWith, WED } from "./fixtures";
 import { forecast } from "./forecast";
-import { addMonths, deletePastMonth, firstMonth, monthName, monthSpending, monthsToAdd, monthView, savePastMonth } from "./history";
+import { addMonths, deletePastMonth, firstMonth, monthName, monthSpending, monthsToAdd, monthView, savePastMonth, yearView } from "./history";
 import { insights } from "./insights";
 import { replanWeek, thisWeek } from "./week";
 import { hero } from "./week-view";
@@ -73,5 +73,37 @@ describe("monthView", () => {
     expect(firstMonth(stateWith(), WED)).toBe("2027-01");
     expect(firstMonth(stateWith({ log }), WED)).toBe(NOV);
     expect(firstMonth(savePastMonth(stateWith({ log }), "2026-02", typed), WED)).toBe("2026-02");
+  });
+});
+
+describe("yearView", () => {
+  const year = (months: Record<string, Record<string, number>>, changes = {}, today = "2027-03-10") =>
+    yearView(stateWith({ history: Object.entries(months).map(([month, totals]) => ({ month, totals })), ...changes }), "2027", today);
+  const view = year({ "2027-01": { groc: 200, eat: 100 }, "2027-02": { groc: 420, other: 30 }, "2026-12": { eat: 999 } }, { log: [bought("2027-03-02", "coffee", 12)] });
+
+  it("has twelve months, split by envelope with Other last", () => {
+    expect(view.months).toHaveLength(12);
+    expect(view.groups.map((g) => g.name)).toEqual(["Groceries", "Eating out", "Fun", "Shopping", "Other"]);
+    expect(view.months[1]).toEqual({ month: "2027-02", source: "typed", total: 450, parts: [420, 0, 0, 0, 30], future: false });
+    expect(view.months.map((m) => m.future)).toEqual([...Array(3).fill(false), ...Array(9).fill(true)]);
+  });
+  it("averages finished months, leaving out this one and empty ones", () => {
+    expect(view.stats).toMatchObject({ average: 375, count: 2, biggest: { month: "2027-02" }, smallest: { month: "2027-01" } });
+    expect(view.months[2]).toMatchObject({ source: "logged", total: 12 });
+    expect(year({}, { log: [bought("2027-03-02", "coffee", 12)] }).stats).toBeNull();
+  });
+  it("has round gridlines that fit the tallest bar", () => {
+    expect(view.ticks).toEqual([0, 200, 400, 600]);
+    expect(year({}).ticks[0]).toBe(0);
+  });
+  it("draws envelopes past the sixth as part of Other", () => {
+    const envelopes = [...Array(8).keys()].map((i) => ({ id: `e${i}`, name: `E${i}`, limit: 10, per: "week" as const }));
+    const many = year({ "2027-01": { e0: 1, e6: 5, e7: 6, other: 2 } }, { envelopes: [...envelopes, { id: "other", name: "Other", limit: 0, per: "week" }] });
+    expect(many.groups).toHaveLength(7);
+    expect(many.months[0]).toMatchObject({ total: 14, parts: [1, 0, 0, 0, 0, 0, 13] });
+  });
+  it("doesn't draw below zero when more came back than was spent", () => {
+    const back = year({}, { log: [bought("2027-02-02", "boots refund", -40, "shop"), bought("2027-02-03", "coffee", 10)] });
+    expect(back.months[1]).toMatchObject({ total: -30, parts: [0, 10, 0, 0, 0] });
   });
 });

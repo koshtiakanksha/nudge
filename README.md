@@ -15,6 +15,9 @@ and how far you could safely go. No account, no bank login, no uploads.
   check against your real bank balance.
 - **Plan:** where your money is heading, how sure that is, your tightest
   day, goals, and "Coming up" for one-off costs and income.
+- **History:** each month's spending by envelope and your repeat purchases,
+  or a whole year at a glance. You can type in totals for months from before
+  Nudge. They're only for looking back and never change your balance.
 - **Setup:** balance, credit card owed (optional), cushion, bills and
   income, envelopes, and backup.
 - **Quick page (`/quick`):** fill in a few blanks and see whether your

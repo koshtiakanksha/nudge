@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { bought, stateWith, WED } from "@/lib/nudge/fixtures";
 import type { NudgeState } from "@/lib/nudge/state";
-import { HistoryTab, Month, PastMonthForm } from "./history-tab";
+import { HistoryTab, Month, PastMonthForm, Year } from "./history-tab";
 import { PlanTab } from "./plan-tab";
 import { SetupTab } from "./setup-tab";
 import { EditItem, WeekTab } from "./week-tab";
@@ -55,6 +55,14 @@ describe("History", () => {
     expect(typed).toContain("Groceries $300 of $260 $40 over");
     expect(typed).toContain("Edit totals Delete");
     expect(month({ log: [bought(WED, "coffee", 5)] }, "2027-01", false)).not.toContain("Delete");
+  });
+  it("shows a year of months to open, with the average, biggest and smallest", () => {
+    const two = [...history, { month: "2026-12", totals: { eat: 100 } }];
+    const html = renderToStaticMarkup(<Year state={stateWith({ history: two })} today={WED} year="2026" first="2026-11" move={nothing} onOpen={nothing} />);
+    expect(html.match(/<button[^>]*aria-label="\w+ 2026,/g)).toHaveLength(12);
+    expect(html).toContain('aria-label="November 2026, $300"');
+    expect(html).toContain('aria-label="March 2026, nothing added"');
+    expect(textOf(html)).toContain("Monthly average 2 finished months $200 Biggest November 2026 $300 Smallest December 2026 $100");
   });
   it("asks for one total per envelope, starting from what's known", () => {
     const html = renderToStaticMarkup(<PastMonthForm state={stateWith({ history })} {...props} first="2026-11" onClose={nothing} />);
