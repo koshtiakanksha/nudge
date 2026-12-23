@@ -3,14 +3,15 @@
 **What's left to spend this week, and will it last the semester?**
 
 Nudge is a money planner for students. You tell it what you have, what's
-coming in and what's going out, and it gives you one number to spend this
-week. No account, no bank login, no uploads.
+coming in and what's going out, and it shows what's left to spend this week
+and how far you could safely go. No account, no bank login, no uploads.
 
 **[Open Nudge](https://nudge-three-eta.vercel.app)** · [Just a quick answer](https://nudge-three-eta.vercel.app/quick)
 
 ## The student app
 
-- **This week:** what's left to spend, why it's that number, quick add
+- **This week:** what's left in your envelopes, the most you could safely
+  spend, quick add
   ("coffee 4.50"), envelopes, and a check against your real bank balance.
 - **Plan:** where your money is heading, how sure that is, your tightest
   day, goals, and "What if" for things you're thinking about.
@@ -24,8 +25,8 @@ clear them, so Setup has Export and Import to keep a backup file.
 
 ### How the numbers work
 
-- **This week's amount** is the most you can spend each week, at a steady
-  pace, without the end of this week or any later day dropping below your
+- **What's left to spend** is your envelope budget minus what you've logged.
+- **The safe maximum** is the most you can spend each week, at a steady pace, without the end of this week or any later day dropping below your
   cushion. It counts every bill and payday in the plan. It is set when the
   week starts and only changes if you edit the plan, so overspending shows
   up instead of quietly lowering the target.

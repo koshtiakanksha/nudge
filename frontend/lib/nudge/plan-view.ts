@@ -90,7 +90,7 @@ export function whatIfText(state: NudgeState, plan: PlannedItem, today: string):
     const amount = thisWeek(s, today).left;
     return amount < 0 ? `${money(Math.ceil(-amount))} over` : money(Math.floor(amount));
   };
-  const week = left(state) === left(next) ? "This week stays the same." : `This week: ${left(state)} → ${left(next)} left.`;
+  const week = left(state) === left(next) ? "This week's maximum stays the same." : `This week's maximum: ${left(state)} → ${left(next)}.`;
   return `End of plan: ${ends(state)} → ${ends(next)}. ${week}`;
 }
 

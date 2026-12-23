@@ -4,20 +4,37 @@ import { makeRepeating } from "./schedule";
 import { goEasyText, hero, loggedText, matchText, reasonFor, recentItems } from "./week-view";
 import { replanWeek, thisWeek } from "./week";
 
-const END = "2027-05-15";
-const base = { planned: 113, spent: 40.5, left: 72.5, start: "2027-01-04", reason: null, goEasy: null };
-
 describe("hero", () => {
-  it("rounds what's left down", () => {
-    expect(hero(base, END)).toEqual({ label: "Left to spend this week", amount: "$72", note: "of $113 for Monday to Sunday · $40.50 spent", over: false });
+  // Envelopes: $140 a week, plus $60 a month.
+  const show = (changes = {}, safeLeft = 200) => {
+    const state = stateWith(changes);
+    return hero(state, { ...thisWeek(state, WED), left: safeLeft }, WED);
+  };
+  it("shows the envelope budget, with the safe maximum under it", () => {
+    expect(show({ log: [bought(WED, "coffee", 40.5)] })).toEqual({
+      label: "Left to spend this week", amount: "$113", note: "of $153 in envelopes · $40.50 spent",
+      safe: "You could go up to $200 and still keep your cushion.", warn: false,
+    });
   });
-  it("shows overspending, rounded up", () => {
-    expect(hero({ ...base, spent: 120.2, left: -7.2 }, END)).toMatchObject({ label: "Over this week's plan by", amount: "$8", over: true });
+  it("changes with the envelopes, not the balance", () => {
+    const envelopes = [{ id: "other", name: "Other", limit: 80, per: "week" as const }];
+    expect(show({ envelopes }).amount).toBe("$80");
+    expect(show({ envelopes, balance: 9000 }).amount).toBe("$80");
   });
-  it("names the days of a short week", () => {
-    expect(hero({ ...base, start: WED }, END).note).toContain("for Wednesday to Sunday");
-    expect(hero({ ...base, start: "2027-01-10" }, END).note).toContain("for Sunday ·");
-    expect(hero(base, "2027-01-08").note).toContain("for Monday to Friday");
+  it("shows overspending rounded up, and what's still safe", () => {
+    expect(show({ log: [bought(WED, "shoes", 161.05)] }, 39.9)).toMatchObject({
+      label: "Over your envelopes by", amount: "$8", safe: "You could spend $39 more and still keep your cushion.", warn: true,
+    });
+  });
+  it("warns when the envelopes are more than is safe", () => {
+    expect(show({}, 90)).toMatchObject({ amount: "$153", safe: "That's more than your plan allows. Spend $90 at most to keep your cushion.", warn: true });
+    for (const left of [0.5, -20]) expect(show({}, left)).toMatchObject({ safe: "Nothing more is safe to spend this week if you want to keep your cushion.", warn: true });
+  });
+  it("doesn't mention a cushion that isn't there", () => {
+    expect(show({ cushion: 0 }).safe).toBe("You could go up to $200 and still not run out.");
+  });
+  it("leaves out last week and planned items", () => {
+    expect(show({ log: [bought("2027-01-03", "old", 50), bought(WED, "Trip", 400, "other", "planned")] }).amount).toBe("$153");
   });
 });
 
@@ -39,6 +56,11 @@ describe("reasonFor", () => {
     expect(reason.rows).toHaveLength(4);
     expect(reason.rows.reduce((sum, row) => sum + dollars(row.amount), 0)).toBeCloseTo(dollars(reason.total.amount), 2);
     expect(reason.notes[0]).toBe(`That's about $${Math.floor(state.week!.reason!.perWeek)} a week.`);
+  });
+  it("takes off what's been spent, to reach the maximum shown", () => {
+    const state = replanWeek(stateWith({ log: [bought(WED, "coffee", 40.5)] }), WED);
+    const week = thisWeek(state, WED);
+    expect(reasonFor(week, state.end)!.notes[2]).toBe(`You've spent $40.50 this week, so that's $${Math.floor(week.left)} left.`);
   });
   it("explains a short first week", () => {
     const state = replanWeek(stateWith({ startedOn: WED }), WED);

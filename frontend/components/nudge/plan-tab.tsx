@@ -145,7 +145,7 @@ function Goals({ state, today, update, say }: Props) {
   return (
     <Card>
       {state.goals.length === 0 ? (
-        <p className="text-sm text-slate">Goals come out of your weekly amount automatically.</p>
+        <p className="text-sm text-slate">Goals lower the most you can spend each week.</p>
       ) : (
         <ul className="divide-y divide-line">
           {state.goals.map((goal) => (

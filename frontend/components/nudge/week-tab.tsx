@@ -56,21 +56,22 @@ function LeftToSpend({ state, today }: Props) {
     );
   }
   const week = thisWeek(state, today);
-  const { label, amount, note, over } = hero(week, state.end);
+  const { label, amount, note, safe, warn } = hero(state, week, today);
   const reason = reasonFor(week, state.end);
 
   return (
-    <section aria-label="Left to spend" className={cn("rounded-lg px-4 pt-4", over ? "bg-gold text-ink" : "bg-moss text-paper")}>
+    <section aria-label="Left to spend" className={cn("rounded-lg px-4 pt-4", warn ? "bg-gold text-ink" : "bg-moss text-paper")}>
       <div aria-live="polite">
         <p className="text-sm">{label}</p>
         <p className="font-display text-5xl font-semibold leading-tight">{amount}</p>
       </div>
       <p className="text-sm">{note}</p>
-      {week.goEasy && <p className={cn("mt-3 rounded-md px-3 py-2 text-sm", over ? "bg-ink/10" : "bg-paper/15")}>{goEasyText(week.goEasy)}</p>}
+      <p className="mt-2 font-medium">{safe}</p>
+      {week.goEasy && <p className={cn("mt-3 rounded-md px-3 py-2 text-sm", warn ? "bg-ink/10" : "bg-paper/15")}>{goEasyText(week.goEasy)}</p>}
       {reason ? (
         <>
           <button type="button" aria-expanded={open} aria-controls={whyId} onClick={() => setOpen(!open)} className="h-11 text-sm underline underline-offset-2">
-            Why this number?
+            How is the maximum worked out?
           </button>
           <div id={whyId} hidden={!open} className="pb-4 text-sm">
             <dl className="space-y-1.5">
