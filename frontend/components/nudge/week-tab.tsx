@@ -9,11 +9,12 @@ import { envelopeUse } from "@/lib/nudge/insights";
 import { add, exactMoney, money } from "@/lib/nudge/money";
 import { envelopeFor, OLDEST_DAYS, parsePurchase, wordToLearn, type Purchase } from "@/lib/nudge/quick-add";
 import { awaitingAnswer } from "@/lib/nudge/schedule";
-import { isEveryday, type LogItem, type NudgeState } from "@/lib/nudge/state";
+import { backupDue, isEveryday, type LogItem, type NudgeState } from "@/lib/nudge/state";
 import { thisWeek } from "@/lib/nudge/week";
 import { goEasyText, hero, loggedText, matchText, reasonFor, recentItems } from "@/lib/nudge/week-view";
 import { addDays } from "@/lib/runway";
 import { parseMoney } from "@/lib/student-plan";
+import { ExportButton } from "./setup-tab";
 import { AMOUNT_ERROR, Button, Card, Heading, RemoveButton, SelectField, TextField } from "./ui";
 import type { Update } from "./use-nudge";
 
@@ -33,6 +34,7 @@ export function WeekTab(props: Props) {
       <LeftToSpend {...props} />
       <PlannedQuestions {...props} />
       <QuickAdd {...props} />
+      <BackupReminder {...props} />
       <Heading>Envelopes</Heading>
       <Envelopes {...props} />
       <Heading>Match your bank</Heading>
@@ -236,6 +238,19 @@ function QuickAdd({ state, today, update, say }: Props) {
           </div>
         </div>
       )}
+    </Card>
+  );
+}
+
+function BackupReminder({ state, today, update, say }: Props) {
+  if (!backupDue(state, today)) return null;
+  return (
+    <Card className="mt-3">
+      <h2 className="font-medium">Time for a backup</h2>
+      <p className="mb-3 text-sm text-slate">
+        {state.lastBackup ? `Your last one was ${shortDay(state.lastBackup)}.` : "You haven't made one yet."} Your numbers are only in this browser, so keep a copy in case it clears them.
+      </p>
+      <ExportButton state={state} today={today} update={update} say={say} />
     </Card>
   );
 }

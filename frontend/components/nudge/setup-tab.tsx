@@ -125,7 +125,11 @@ export function SetupTab({ state, today, canSave, update, replace, say, onDone }
             ? "Everything is saved in this browser only, and a browser can clear it. Export a file now and then, or to move to another device."
             : "This browser isn't letting us save, so export a file before you leave."}
         </p>
-        <Backup hasData={entered || state.incomes.length + state.bills.length > 0} state={state} today={today} replace={replace} say={say} />
+        {state.lastBackup && <p className="mt-2 text-sm text-slate">Last exported {state.lastBackup === today ? "today" : shortDay(state.lastBackup)}.</p>}
+        <div className="mt-3 grid grid-cols-2 items-start gap-3">
+          <ExportButton state={state} today={today} update={update} say={say} />
+          <ImportButton hasData={entered || state.incomes.length + state.bills.length > 0} replace={replace} say={say} />
+        </div>
       </Card>
 
       <button
@@ -305,7 +309,8 @@ export function ImportButton({ hasData, replace, say }: { hasData: boolean; repl
   );
 }
 
-function Backup({ state, today, hasData, replace, say }: { state: NudgeState; today: string; hasData: boolean; replace: (state: NudgeState) => void; say: (message: string) => void }) {
+/** Also used by the reminder on This week. */
+export function ExportButton({ state, today, update, say, primary }: { state: NudgeState; today: string; update: Update; say: (message: string) => void; primary?: boolean }) {
   const download = () => {
     const { fileName, text } = exportBackup(state, today);
     const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
@@ -314,12 +319,12 @@ function Backup({ state, today, hasData, replace, say }: { state: NudgeState; to
     link.download = fileName;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000); // some browsers read it after the click
+    update((s, day) => ({ ...s, lastBackup: day }));
     say(`Exported ${fileName}`);
   };
   return (
-    <div className="mt-3 grid grid-cols-2 items-start gap-3">
-      <Button onClick={download}>Export</Button>
-      <ImportButton hasData={hasData} replace={replace} say={say} />
-    </div>
+    <Button primary={primary} className="w-full" onClick={download}>
+      Export
+    </Button>
   );
 }

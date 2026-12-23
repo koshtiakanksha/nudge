@@ -1,6 +1,6 @@
 /** What Nudge remembers. It is kept only in this browser. */
 import { defaultEndDate } from "../student-plan";
-import { isDate } from "./dates";
+import { daysBetween, isDate } from "./dates";
 
 export type Frequency = "weekly" | "biweekly" | "monthly";
 
@@ -96,6 +96,7 @@ export interface NudgeState {
   dismissed: string[];
   week: WeekRecord | null;
   lastMatch: string | null;
+  lastBackup: string | null;
 }
 
 /** Catches purchases without a better home, so it can't be removed. */
@@ -132,6 +133,7 @@ export function blankState(today: string): NudgeState {
     dismissed: [],
     week: null,
     lastMatch: null,
+    lastBackup: null,
   };
 }
 
@@ -221,6 +223,7 @@ export function readState(value: unknown): NudgeState | null {
       dismissed: texts(saved.dismissed),
       week: week(saved.week),
       lastMatch: saved.lastMatch === null ? null : date(saved.lastMatch),
+      lastBackup: optional(saved.lastBackup, date),
     };
   } catch (error) {
     if (error instanceof BadData) return null;
@@ -260,11 +263,18 @@ export function loadState(store: Store): Loaded {
 // --- Backup file ------------------------------------------------------------
 
 const BACKUP_VERSION = 1;
+const BACKUP_DAYS = 7;
+
+/** True when the last backup, or setup if there isn't one, was more than a week ago. */
+export function backupDue(state: NudgeState, today: string): boolean {
+  const since = state.lastBackup ?? state.startedOn;
+  return since !== null && daysBetween(since, today) > BACKUP_DAYS;
+}
 
 export function exportBackup(state: NudgeState, today: string): { fileName: string; text: string } {
   return {
     fileName: `nudge-backup-${today}.json`,
-    text: JSON.stringify({ app: "nudge", version: BACKUP_VERSION, exportedOn: today, state }, null, 2),
+    text: JSON.stringify({ app: "nudge", version: BACKUP_VERSION, exportedOn: today, state: { ...state, lastBackup: today } }, null, 2),
   };
 }
 

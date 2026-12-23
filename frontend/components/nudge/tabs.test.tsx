@@ -41,6 +41,11 @@ describe("This week", () => {
     const text = weekTab({ log: [bought(WED, "coffee", 5)] });
     expect(text).toMatch(/Left to spend this week \$148 of \$153 in envelopes · \$5 spent You could go up to \$\d+ and still keep your cushion\./);
   });
+  it("reminds you to back up only when it's due", () => {
+    expect(weekTab({ lastBackup: "2026-12-30" })).not.toContain("Time for a backup");
+    expect(weekTab({ lastBackup: "2026-12-29" })).toContain("Time for a backup Your last one was Dec 29.");
+    expect(weekTab({ lastBackup: null, startedOn: "2026-12-01" })).toContain("You haven't made one yet.");
+  });
   it("offers amount, date and envelope when an item is tapped", () => {
     const item = bought(WED, "coffee", 5.5);
     const html = renderToStaticMarkup(<EditItem item={item} state={stateWith()} today={WED} update={nothing} say={nothing} close={nothing} />);
