@@ -37,7 +37,7 @@ export interface LogItem {
   /** Money spent. Negative for money that came in. */
   amount: number;
   envelope: string;
-  /** "match": found by a bank match. "planned": a goal or What if. "income": extra money that isn't for an envelope. */
+  /** "match": found by a bank match. "planned": a goal or Coming up item. "income": extra money that isn't for an envelope. */
   kind?: "match" | "planned" | "income";
 }
 

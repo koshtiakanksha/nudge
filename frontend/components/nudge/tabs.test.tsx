@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { bought, stateWith, WED } from "@/lib/nudge/fixtures";
 import type { NudgeState } from "@/lib/nudge/state";
+import { PlanTab } from "./plan-tab";
 import { SetupTab } from "./setup-tab";
 import { EditItem, WeekTab } from "./week-tab";
 
@@ -23,6 +24,15 @@ describe("credit card", () => {
   it("is only asked for in Match your bank if there is one", () => {
     expect(weekTab()).not.toContain("Card owed now");
     expect(weekTab({ cardOwed: 0 })).toContain("Card owed now");
+  });
+});
+
+describe("Plan", () => {
+  it("has Coming up for one-off costs and income", () => {
+    const plans = [{ id: "p", name: "Concert", amount: 90, direction: "out" as const, date: "2027-03-15" }];
+    const text = textOf(renderToStaticMarkup(<PlanTab state={stateWith({ plans })} today={WED} update={nothing} say={nothing} />));
+    expect(text).toContain("Coming up One-off costs and income, like a concert or a refund. Concert Mar 15");
+    expect(text).not.toMatch(/what if/i);
   });
 });
 

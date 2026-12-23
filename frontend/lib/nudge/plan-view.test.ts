@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { stateWith, WED } from "./fixtures";
 import { forecast } from "./forecast";
-import { balanceText, chart, dayText, planHeadline, roundUp, setAsidePerWeek, weekRows, whatIfText } from "./plan-view";
+import { balanceText, chart, dayText, planHeadline, roundUp, setAsidePerWeek, weekRows, comingUpText } from "./plan-view";
 import { makeRepeating } from "./schedule";
 import { ensureWeek } from "./week";
 
@@ -69,12 +69,12 @@ it("setAsidePerWeek spreads a goal, but never over less than a week", () => {
   expect(setAsidePerWeek(goal("2027-01-08"), WED)).toBe(400);
 });
 
-describe("whatIfText", () => {
+describe("comingUpText", () => {
   const plain = ensureWeek(stateWith({ incomes: [], bills: [], cushion: 0, balance: 1000, end: "2027-01-17", startedOn: "2027-01-04" }), WED);
   const plan = (amount: number, direction: "in" | "out") => ({ id: "p", name: "Concert", amount, direction, date: "2027-01-12" });
   it("shows the end of the plan and this week, before and after", () => {
-    expect(whatIfText(plain, plan(100, "out"), WED)).toMatch(/^End of plan: \$710 → \$610\. This week's maximum: \$500 → \$450\.$/);
-    expect(whatIfText(plain, plan(100, "in"), WED)).toContain("This week's maximum: $500 → $550.");
+    expect(comingUpText(plain, plan(100, "out"), WED)).toMatch(/^End of plan: \$710 → \$610\. This week's maximum: \$500 → \$450\.$/);
+    expect(comingUpText(plain, plan(100, "in"), WED)).toContain("This week's maximum: $500 → $550.");
   });
 });
 

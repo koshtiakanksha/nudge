@@ -106,7 +106,7 @@ function Line({ label, amount }: { label: string; amount: string }) {
   );
 }
 
-/** Goals and What ifs whose day has come. Their money is held until answered. */
+/** Goals and Coming up items whose day has come. Their money is held until answered. */
 function PlannedQuestions({ state, today, update, say }: Props) {
   const { goals, plans } = awaitingAnswer(state, today);
   const items = [

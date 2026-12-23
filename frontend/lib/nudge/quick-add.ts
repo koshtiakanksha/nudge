@@ -130,17 +130,17 @@ export function wordToLearn(text: string): string | null {
   return word && text !== "purchase" ? word : null;
 }
 
-// --- What if ------------------------------------------------------------------
+// --- Coming up ------------------------------------------------------------------
 
-export interface WhatIfGuess {
+export interface ComingUpGuess {
   name: string;
   amount: number | null;
   date: string | null;
   direction: "in" | "out";
 }
 
-/** Fills in the What if form. Everything here is a guess the user can change. */
-export function guessWhatIf(input: string, today: string): WhatIfGuess {
+/** Fills in the Coming up form. Everything here is a guess the user can change. */
+export function guessComingUp(input: string, today: string): ComingUpGuess {
   const words = wordsOf(input);
   const text = words.join(" ");
   const moneyIn = /\b(got|earn|earned|refund|bonus|sell|sold|job|paid me|gift from)\b/.test(text);

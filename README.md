@@ -11,11 +11,12 @@ and how far you could safely go. No account, no bank login, no uploads.
 ## The student app
 
 - **This week:** what's left in your envelopes, the most you could safely
-  spend, quick add
-  ("coffee 4.50", or "+25 venmo" for money back), envelopes, and a check against your real bank balance.
+  spend, quick add ("coffee 4.50", or "+25 venmo" for money back), and a
+  check against your real bank balance.
 - **Plan:** where your money is heading, how sure that is, your tightest
-  day, goals, and "What if" for things you're thinking about.
-- **Setup:** balance, credit card owed (optional), cushion, bills and income, envelopes, and backup.
+  day, goals, and "Coming up" for one-off costs and income.
+- **Setup:** balance, credit card owed (optional), cushion, bills and
+  income, envelopes, and backup.
 - **Quick page (`/quick`):** fill in a few blanks and see whether your
   money lasts. Nothing else to set up.
 
@@ -26,10 +27,11 @@ clear them, so Setup has Export and Import to keep a backup file.
 ### How the numbers work
 
 - **What's left to spend** is your envelope budget minus what you've logged.
-- **The safe maximum** is the most you can spend each week, at a steady pace, without the end of this week or any later day dropping below your
+- **The safe maximum** is the most you can spend each week, at a steady
+  pace, without the end of this week or any later day dropping below your
   cushion. It counts every bill and payday in the plan. It is set when the
-  week starts and only changes if you edit the plan, so overspending shows
-  up instead of quietly lowering the target.
+  week starts and only changes if your plan does, so overspending shows up
+  instead of quietly lowering the target.
 - **"Go easy until Saturday"** appears when the week works out overall but
   the money isn't all there yet, such as rent on Friday and pay on Saturday.
 - **The forecast** follows your envelopes. After two weeks of logged

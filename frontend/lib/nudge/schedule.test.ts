@@ -45,7 +45,7 @@ describe("upcoming", () => {
     expect(upcoming(state, WED)[0]).toMatchObject({ date: WED, amount: -400 });
     expect(awaitingAnswer(state, WED).goals).toHaveLength(1);
   });
-  it("doesn't count What if income once its date comes, until confirmed", () => {
+  it("doesn't count Coming up income once its date comes, until confirmed", () => {
     const state = stateWith({ incomes: [], bills: [], plans: [{ id: "p", name: "Refund", amount: 300, direction: "in", date: WED }] });
     expect(upcoming(state, "2027-01-05")).toHaveLength(1);
     expect(upcoming(state, WED)).toHaveLength(0);

@@ -7,8 +7,8 @@ import { isDate, shortDay } from "@/lib/nudge/dates";
 import { forecast } from "@/lib/nudge/forecast";
 import { insights } from "@/lib/nudge/insights";
 import { exactMoney, money } from "@/lib/nudge/money";
-import { balanceText, planHeadline, setAsidePerWeek, weekRows, whatIfText } from "@/lib/nudge/plan-view";
-import { guessWhatIf } from "@/lib/nudge/quick-add";
+import { balanceText, planHeadline, setAsidePerWeek, weekRows, comingUpText } from "@/lib/nudge/plan-view";
+import { guessComingUp } from "@/lib/nudge/quick-add";
 import { planEnd } from "@/lib/nudge/schedule";
 import { newId, type NudgeState, type PlannedItem } from "@/lib/nudge/state";
 import { addDays } from "@/lib/runway";
@@ -67,8 +67,9 @@ export function PlanTab(props: Props) {
       <Insights {...props} />
       <Heading>Goals</Heading>
       <Goals {...props} />
-      <Heading>What if…</Heading>
-      <WhatIf {...props} />
+      <Heading>Coming up</Heading>
+      <p className="mb-2 text-sm text-slate">One-off costs and income, like a concert or a refund.</p>
+      <ComingUp {...props} />
       <Heading>Week by week</Heading>
       <p className="mb-2 text-sm text-slate">Spend up to this each week to keep your {money(state.cushion)} cushion.</p>
       <Card className="py-1">
@@ -174,7 +175,7 @@ function Goals({ state, today, update, say }: Props) {
   );
 }
 
-function WhatIf({ state, today, update, say }: Props) {
+function ComingUp({ state, today, update, say }: Props) {
   const blank = { text: "", amount: "", date: "", direction: "out" as PlannedItem["direction"] };
   const [form, setForm] = useState(blank);
   // Once a field is changed by hand, typing in the sentence leaves it alone.
@@ -187,7 +188,7 @@ function WhatIf({ state, today, update, say }: Props) {
     setByHand({ ...byHand, [field]: true });
   };
   const type = (text: string) => {
-    const guess = guessWhatIf(text, today);
+    const guess = guessComingUp(text, today);
     setForm({
       text,
       amount: byHand.amount ? form.amount : guess.amount === null ? "" : String(guess.amount),
@@ -197,7 +198,7 @@ function WhatIf({ state, today, update, say }: Props) {
   };
 
   const plan: PlannedItem | null =
-    amount && !wrongDate ? { id: "preview", name: guessWhatIf(form.text, today).name || "Plan", amount, direction: form.direction, date: form.date } : null;
+    amount && !wrongDate ? { id: "preview", name: guessComingUp(form.text, today).name || "Plan", amount, direction: form.direction, date: form.date } : null;
   const add = (event: React.FormEvent) => {
     event.preventDefault();
     if (!plan) return setTried(true);
@@ -228,7 +229,7 @@ function WhatIf({ state, today, update, say }: Props) {
         </ul>
       )}
       <form onSubmit={add} noValidate>
-        <TextField label="What might happen" placeholder="concert 90 in March" maxLength={60} value={form.text} onChange={type} />
+        <TextField label="What's coming up" placeholder="concert 90 in March" maxLength={60} value={form.text} onChange={type} />
         <fieldset className="mt-3 grid grid-cols-2 gap-3">
           <legend className="sr-only">Spending or money in</legend>
           {(["out", "in"] as const).map((direction) => (
@@ -257,7 +258,7 @@ function WhatIf({ state, today, update, say }: Props) {
           />
         </div>
         <p aria-live="polite" className="mt-3 text-sm">
-          {plan && whatIfText(state, plan, today)}
+          {plan && comingUpText(state, plan, today)}
         </p>
         <Button primary type="submit" className="mt-3 w-full">
           Add to plan

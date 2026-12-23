@@ -60,7 +60,7 @@ export function catchUp(state: NudgeState, today: string): { state: NudgeState; 
 /** The last day to plan for: two years ahead at most. */
 export const planEnd = (state: NudgeState, today: string) => earlier(state.end, addDays(today, MAX_DAYS));
 
-/** Goals and What ifs whose date has come, waiting for "Did this happen?". */
+/** Goals and Coming up items whose date has come, waiting for "Did this happen?". */
 export function awaitingAnswer(state: NudgeState, today: string): { goals: Goal[]; plans: PlannedItem[] } {
   return { goals: state.goals.filter((g) => g.date <= today), plans: state.plans.filter((p) => p.date <= today) };
 }

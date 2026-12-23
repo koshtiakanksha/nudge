@@ -78,12 +78,12 @@ export function dayText(f: Forecast, today: string, day: number): string {
   return `${day === 0 ? "Today" : shortDay(addDays(today, day))}: about ${money(f.line[day])}, likely ${range}`;
 }
 
-// --- Goals, What ifs and weeks ----------------------------------------------------
+// --- Goals, Coming up and weeks ----------------------------------------------------
 
 export const setAsidePerWeek = (goal: Goal, today: string) => goal.amount / Math.max(1, daysBetween(today, goal.date) / 7);
 
-/** What a What if would change, before it's added. */
-export function whatIfText(state: NudgeState, plan: PlannedItem, today: string): string {
+/** What a Coming up item would change, before it's added. */
+export function comingUpText(state: NudgeState, plan: PlannedItem, today: string): string {
   const next = addPlan(state, plan, today);
   const ends = (s: NudgeState) => balanceText(forecast(s, today)!.runway.endingBalance);
   const left = (s: NudgeState) => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { stateWith, WED } from "./fixtures";
-import { envelopeFor, guessWhatIf, parsePurchase, wordToCorrect, wordToLearn } from "./quick-add";
+import { envelopeFor, guessComingUp, parsePurchase, wordToCorrect, wordToLearn } from "./quick-add";
 
 describe("parsePurchase", () => {
   it.each([
@@ -63,7 +63,7 @@ describe("learned words", () => {
   });
 });
 
-describe("guessWhatIf", () => {
+describe("guessComingUp", () => {
   it.each([
     ["concert 90 in March", "Concert", 90, "2027-03-15", "out"],
     ["concert 90 on march 20", "Concert", 90, "2027-03-20", "out"],
@@ -72,10 +72,10 @@ describe("guessWhatIf", () => {
     ["market 40", "Market", 40, null, "out"],
     ["trip in march", "Trip", null, "2027-03-15", "out"],
   ])("reads %s", (input, name, amount, date, direction) => {
-    expect(guessWhatIf(input, WED)).toEqual({ name, amount, date, direction });
+    expect(guessComingUp(input, WED)).toEqual({ name, amount, date, direction });
   });
   it("keeps this month in this year, even late in the month", () => {
-    expect(guessWhatIf("gifts 50 in december", "2026-12-22").date).toBe("2026-12-31");
-    expect(guessWhatIf("gifts 50 in november", "2026-12-22").date).toBe("2027-11-15");
+    expect(guessComingUp("gifts 50 in december", "2026-12-22").date).toBe("2026-12-31");
+    expect(guessComingUp("gifts 50 in november", "2026-12-22").date).toBe("2027-11-15");
   });
 });
