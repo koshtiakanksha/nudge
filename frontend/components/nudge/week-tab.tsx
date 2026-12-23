@@ -1,0 +1,349 @@
+"use client";
+
+import { useId, useRef, useState } from "react";
+import { cn } from "@/lib/format";
+import { answerPlanned, deleteLogItem, logPurchase, matchBank, moveLogItem } from "@/lib/nudge/actions";
+import { shortDay } from "@/lib/nudge/dates";
+import { actualPerWeek, envelopesPerWeek } from "@/lib/nudge/forecast";
+import { envelopeUse } from "@/lib/nudge/insights";
+import { exactMoney, money } from "@/lib/nudge/money";
+import { envelopeFor, parsePurchase, wordToLearn, type Purchase } from "@/lib/nudge/quick-add";
+import { awaitingAnswer } from "@/lib/nudge/schedule";
+import type { NudgeState } from "@/lib/nudge/state";
+import { thisWeek } from "@/lib/nudge/week";
+import { goEasyText, hero, loggedText, matchText, reasonFor, recentItems } from "@/lib/nudge/week-view";
+import { parseMoney } from "@/lib/student-plan";
+import { AMOUNT_ERROR, Button, Card, Heading, RemoveButton, TextField } from "./ui";
+import type { Update } from "./use-nudge";
+
+const RECENT = 8;
+
+interface Props {
+  state: NudgeState;
+  today: string;
+  update: Update;
+  say: (message: string) => void;
+}
+
+export function WeekTab(props: Props) {
+  return (
+    <>
+      <h1 className="sr-only">This week</h1>
+      <LeftToSpend {...props} />
+      <PlannedQuestions {...props} />
+      <QuickAdd {...props} />
+      <Heading>Envelopes</Heading>
+      <Envelopes {...props} />
+      <Heading>Match your bank</Heading>
+      <BankMatch {...props} />
+      <Heading>Recent</Heading>
+      <Recent {...props} />
+    </>
+  );
+}
+
+function LeftToSpend({ state, today }: Props) {
+  const [open, setOpen] = useState(false);
+  const whyId = useId();
+  if (state.end < today) {
+    return (
+      <Card>
+        <p className="font-display text-xl font-semibold">Your plan ended on {shortDay(state.end)}</p>
+        <a href="#setup" className="mt-1 flex h-11 items-center font-medium text-moss underline underline-offset-2">
+          Pick a new end date in Setup
+        </a>
+      </Card>
+    );
+  }
+  const week = thisWeek(state, today);
+  const { label, amount, note, over } = hero(week, state.end);
+  const reason = reasonFor(week, state.end);
+
+  return (
+    <section aria-label="Left to spend" className={cn("rounded-lg px-4 pt-4", over ? "bg-gold text-ink" : "bg-moss text-paper")}>
+      <div aria-live="polite">
+        <p className="text-sm">{label}</p>
+        <p className="font-display text-5xl font-semibold leading-tight">{amount}</p>
+      </div>
+      <p className="text-sm">{note}</p>
+      {week.goEasy && <p className={cn("mt-3 rounded-md px-3 py-2 text-sm", over ? "bg-ink/10" : "bg-paper/15")}>{goEasyText(week.goEasy)}</p>}
+      {reason ? (
+        <>
+          <button type="button" aria-expanded={open} aria-controls={whyId} onClick={() => setOpen(!open)} className="h-11 text-sm underline underline-offset-2">
+            Why this number?
+          </button>
+          <div id={whyId} hidden={!open} className="pb-4 text-sm">
+            <dl className="space-y-1.5">
+              {reason.rows.map((row) => (
+                <Line key={row.label} {...row} />
+              ))}
+              <div className="border-t border-current pt-1.5 font-semibold">
+                <Line {...reason.total} />
+              </div>
+            </dl>
+            {reason.notes.map((text) => (
+              <p key={text} className="mt-2">
+                {text}
+              </p>
+            ))}
+          </div>
+        </>
+      ) : (
+        <div className="h-4" />
+      )}
+    </section>
+  );
+}
+
+function Line({ label, amount }: { label: string; amount: string }) {
+  return (
+    <div className="flex justify-between gap-4">
+      <dt className="min-w-0 break-words">{label}</dt>
+      <dd className="shrink-0 tabular-nums">{amount}</dd>
+    </div>
+  );
+}
+
+/** Goals and What ifs whose day has come. Their money is held until answered. */
+function PlannedQuestions({ state, today, update, say }: Props) {
+  const { goals, plans } = awaitingAnswer(state, today);
+  const items = [
+    ...goals.map((g) => ({ ...g, list: "goals" as const, moneyIn: false })),
+    ...plans.map((p) => ({ ...p, list: "plans" as const, moneyIn: p.direction === "in" })),
+  ];
+  if (items.length === 0) return null;
+  const answer = (item: (typeof items)[number], happened: boolean) => {
+    update((s, day) => answerPlanned(s, item.list, item.id, happened, day));
+    const amount = exactMoney(item.amount);
+    say(!happened ? `Dropped ${item.name} from your plan.` : item.moneyIn ? `Added ${amount} to your balance.` : `Took ${amount} off your balance.`);
+  };
+  return (
+    <>
+      {items.map((item) => (
+        <Card key={item.id} className="mt-3">
+          <p className="font-medium">Did this happen?</p>
+          <p className="break-words text-sm text-slate">
+            {item.name} · {item.moneyIn ? "+" : ""}
+            {exactMoney(item.amount)} · {shortDay(item.date)}
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <Button primary onClick={() => answer(item, true)}>
+              Yes
+            </Button>
+            <Button onClick={() => answer(item, false)}>No</Button>
+          </div>
+          {!item.moneyIn && <p className="mt-2 text-sm text-slate">Already added it as a purchase? Choose No, so it isn&apos;t counted twice.</p>}
+        </Card>
+      ))}
+    </>
+  );
+}
+
+function QuickAdd({ state, today, update, say }: Props) {
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [asking, setAsking] = useState<Purchase | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const word = asking && wordToLearn(asking.text);
+
+  const log = (purchase: Purchase, envelope: string, learn: string | null) => {
+    update((s) => logPurchase(s, purchase, envelope, learn));
+    say(loggedText(purchase, state.envelopes.find((e) => e.id === envelope)?.name ?? "Other", today));
+    setText("");
+    setAsking(null);
+    input.current?.focus();
+  };
+  const add = (event: React.FormEvent) => {
+    event.preventDefault();
+    const purchase = parsePurchase(text, today);
+    if ("error" in purchase) {
+      setAsking(null);
+      return setError(purchase.error);
+    }
+    setError(null);
+    const envelope = envelopeFor(state, purchase.text);
+    if (envelope) log(purchase, envelope, null);
+    else setAsking(purchase);
+  };
+
+  return (
+    <Card className="mt-3">
+      <form onSubmit={add} className="flex gap-2">
+        <input
+          ref={input}
+          aria-label="Add a purchase"
+          aria-invalid={!!error}
+          aria-describedby={error ? "quick-add-error" : undefined}
+          autoComplete="off"
+          maxLength={80}
+          enterKeyHint="done"
+          placeholder="coffee 5 yesterday"
+          className={cn("h-11 min-w-0 flex-1 rounded-md border border-line bg-white px-3 text-base placeholder:text-slate/60", error && "border-clay")}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setError(null);
+            setAsking(null); // the question was about the old text
+          }}
+        />
+        <Button primary type="submit">
+          Add
+        </Button>
+      </form>
+      {error && (
+        <p id="quick-add-error" role="alert" className="mt-2 text-sm text-clay">
+          {error}
+        </p>
+      )}
+      {asking && (
+        <div role="group" aria-labelledby="quick-add-question" className="mt-3">
+          <p id="quick-add-question" role="status" className="break-words text-sm">
+            Which envelope is <b>{word ?? exactMoney(asking.amount)}</b>?{word && " I'll remember."}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {state.envelopes.map((envelope) => (
+              <Button key={envelope.id} className="max-w-full truncate rounded-full" onClick={() => log(asking, envelope.id, word)}>
+                {envelope.name}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Envelopes({ state, today }: Props) {
+  return (
+    <Card className="py-1">
+      <ul className="divide-y divide-line">
+        {envelopeUse(state, today).map(({ envelope, used, over }) => (
+          <li key={envelope.id} className="py-3">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 break-words font-medium">{envelope.name}</span>
+              <span className="shrink-0 text-sm text-slate">
+                {exactMoney(used)} of {exactMoney(envelope.limit)} /{envelope.per}
+              </span>
+            </div>
+            <div aria-hidden className="mt-1.5 h-2 overflow-hidden rounded-full bg-line">
+              <div
+                className={cn("h-full rounded-full", over > 0 ? "bg-clay" : "bg-moss")}
+                style={{ width: `${over > 0 ? 100 : envelope.limit > 0 ? (used / envelope.limit) * 100 : 0}%` }}
+              />
+            </div>
+            {over > 0 && <p className="mt-1 text-sm text-clay">{exactMoney(over)} over</p>}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function BankMatch({ state, today, update, say }: Props) {
+  const [text, setText] = useState("");
+  const [error, setError] = useState(false);
+  const pace = actualPerWeek(state, today);
+
+  const match = (event: React.FormEvent) => {
+    event.preventDefault();
+    const bank = parseMoney(text, true);
+    if (bank === null) return setError(true);
+    say(matchText(matchBank(state, bank, today).unlogged));
+    update((s, day) => matchBank(s, bank, day).state);
+    setText("");
+  };
+  return (
+    <Card>
+      <p className="text-sm text-slate">
+        Once a week, type the balance your bank shows. Nudge has <b className="font-semibold text-ink">{exactMoney(state.balance)}</b>. Anything you forgot to log gets counted.
+      </p>
+      <form onSubmit={match} noValidate className="mt-3 grid grid-cols-[1fr_auto] gap-2">
+        <TextField
+          label="Bank balance now"
+          inputMode="decimal"
+          maxLength={14}
+          placeholder="0"
+          value={text}
+          error={error ? AMOUNT_ERROR : null}
+          onChange={(value) => {
+            setText(value);
+            setError(false);
+          }}
+        />
+        <Button type="submit" className="mt-6">
+          Match
+        </Button>
+      </form>
+      {state.lastMatch && <p className="mt-2 text-sm text-slate">Last matched {state.lastMatch === today ? "today" : shortDay(state.lastMatch)}.</p>}
+      {pace !== null && (
+        <p className="mt-2 text-sm text-slate">
+          Your pace: {money(pace)} a week, with {money(envelopesPerWeek(state))} in envelopes.
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function Recent({ state, update, say }: Props) {
+  const [moving, setMoving] = useState<string | null>(null);
+  const items = recentItems(state, RECENT);
+  if (items.length === 0) return <Card className="text-sm text-slate">Nothing yet. Try &quot;coffee 5&quot; above.</Card>;
+  const envelopeName = (id: string) => state.envelopes.find((e) => e.id === id)?.name ?? "Other";
+  return (
+    <Card className="py-1">
+      <ul className="divide-y divide-line">
+        {items.map((item) => (
+          <li key={item.id} className="py-1">
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-1 py-1">
+                <p className="break-words">{item.text}</p>
+                <p className="text-sm text-slate">
+                  {item.kind === "planned" ? "Planned" : envelopeName(item.envelope)} · {shortDay(item.date)}
+                </p>
+              </div>
+              {item.kind !== "planned" && (
+                <button
+                  type="button"
+                  aria-expanded={moving === item.id}
+                  aria-label={`Change envelope for ${item.text}`}
+                  onClick={() => setMoving(moving === item.id ? null : item.id)}
+                  className="h-11 shrink-0 text-sm text-moss underline underline-offset-2"
+                >
+                  Change
+                </button>
+              )}
+              <span className="tabular-nums">{item.amount < 0 ? `+${exactMoney(-item.amount)}` : exactMoney(item.amount)}</span>
+              <RemoveButton
+                label={item.text}
+                onClick={() => {
+                  update((s) => deleteLogItem(s, item.id));
+                  say(`Deleted ${item.text}, ${exactMoney(Math.abs(item.amount))}.`);
+                }}
+              />
+            </div>
+            {moving === item.id && (
+              <div role="group" aria-label={`Envelope for ${item.text}`} className="flex flex-wrap gap-2 pb-2">
+                {state.envelopes.map((envelope) => (
+                  <Button
+                    key={envelope.id}
+                    primary={envelope.id === item.envelope}
+                    aria-pressed={envelope.id === item.envelope}
+                    className="max-w-full truncate rounded-full"
+                    onClick={() => {
+                      setMoving(null);
+                      if (envelope.id === item.envelope) return;
+                      update((s) => moveLogItem(s, item.id, envelope.id));
+                      say(item.kind === "match" ? `Moved to ${envelope.name}.` : `Moved to ${envelope.name}. I'll remember.`);
+                    }}
+                  >
+                    {envelope.name}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}

@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { addPlan, answerPlanned, deleteLogItem, logPurchase, matchBank, moveLogItem, removeEnvelope } from "./actions";
+import { bought, stateWith, WED } from "./fixtures";
+import { envelopeFor } from "./quick-add";
+import { thisWeek } from "./week";
+
+const coffee = { text: "coffee", amount: 5.1, date: WED };
+
+describe("purchases", () => {
+  it("come off the balance, and deleting puts it back", () => {
+    const after = logPurchase(stateWith(), coffee, "eat");
+    expect(after.balance).toBe(2994.9);
+    const undone = deleteLogItem(after, after.log[0].id);
+    expect(undone.balance).toBe(3000);
+    expect(undone.log).toEqual([]);
+  });
+  it("from before setup don't, because the starting balance already included them", () => {
+    const after = logPurchase(stateWith({ startedOn: WED }), { ...coffee, date: "2027-01-05" }, "eat");
+    expect(after.balance).toBe(3000);
+    expect(deleteLogItem(after, after.log[0].id).balance).toBe(3000);
+  });
+  it("teach a word its envelope", () => {
+    expect(logPurchase(stateWith(), coffee, "fun", "boots").learned.boots).toBe("fun");
+  });
+  it("don't change the state passed in", () => {
+    const state = stateWith();
+    logPurchase(state, coffee, "eat");
+    expect(state).toEqual(stateWith());
+  });
+});
+
+describe("moveLogItem", () => {
+  it("moves one purchase and changes what its word goes to", () => {
+    const state = stateWith({ log: [bought(WED, "iced coffee", 5), bought(WED, "coffee", 6)] });
+    const moved = moveLogItem(state, state.log[0].id, "fun");
+    expect(moved.log.map((l) => l.envelope)).toEqual(["fun", "eat"]);
+    expect(envelopeFor(moved, "coffee")).toBe("fun");
+    expect(moved.balance).toBe(state.balance);
+  });
+  it("learns nothing from a bank match", () => {
+    const { state } = matchBank(stateWith(), 2970, WED);
+    const moved = moveLogItem(state, state.log[0].id, "groc");
+    expect(moved.log[0].envelope).toBe("groc");
+    expect(moved.learned).toEqual(state.learned);
+  });
+});
+
+describe("matchBank", () => {
+  it("logs what's missing under Other", () => {
+    const { state } = matchBank(stateWith(), 2970, WED);
+    expect(state).toMatchObject({ balance: 2970, lastMatch: WED });
+    expect(state.log[0]).toMatchObject({ amount: 30, envelope: "other", kind: "match" });
+  });
+  it("only updates the balance when there's extra, or cents of difference", () => {
+    for (const bank of [3050, 2999.6]) {
+      const { state } = matchBank(stateWith(), bank, WED);
+      expect(state.balance).toBe(bank);
+      expect(state.log).toEqual([]);
+    }
+  });
+});
+
+describe("removeEnvelope", () => {
+  it("moves purchases and learned words to Other", () => {
+    const state = removeEnvelope(stateWith({ log: [bought(WED, "coffee", 5)] }), "eat");
+    expect(state.log[0].envelope).toBe("other");
+    expect(state.learned.coffee).toBe("other");
+  });
+  it("won't remove Other", () => {
+    const state = stateWith();
+    expect(removeEnvelope(state, "other")).toBe(state);
+  });
+});
+
+describe("Did this happen?", () => {
+  const trip = { id: "t", name: "Trip", amount: 400, direction: "out" as const, date: WED };
+  const state = addPlan(stateWith(), trip, WED);
+  it("yes takes the money without it counting as everyday spending", () => {
+    const after = answerPlanned(state, "plans", "t", true, WED);
+    expect(after).toMatchObject({ balance: 2600, plans: [] });
+    expect(thisWeek(after, WED)).toMatchObject({ spent: 0, planned: thisWeek(state, WED).planned });
+    expect(deleteLogItem(after, after.log[0].id).balance).toBe(3000);
+  });
+  it("no frees the money", () => {
+    const after = answerPlanned(state, "plans", "t", false, WED);
+    expect(after.balance).toBe(3000);
+    expect(thisWeek(after, WED).planned).toBeGreaterThan(thisWeek(state, WED).planned);
+  });
+  it("yes adds money that came in", () => {
+    const refund = addPlan(stateWith(), { ...trip, direction: "in" }, WED);
+    expect(answerPlanned(refund, "plans", "t", true, WED).balance).toBe(3400);
+  });
+});

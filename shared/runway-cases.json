@@ -1,0 +1,411 @@
+{
+  "about": "Runway cases run by both backend/tests/test_runway_shared_cases.py and frontend/lib/runway.test.ts. Change both implementations together.",
+  "runway": [
+    {
+      "name": "dips before a paycheck, then recovers",
+      "input": {
+        "start_date": "2027-01-11",
+        "end_date": "2027-02-07",
+        "money_now": 500,
+        "weekly_spending": 140,
+        "buffer": 0,
+        "income": [
+          {
+            "date": "2027-02-01",
+            "amount": 400
+          }
+        ],
+        "bills": [
+          {
+            "date": "2027-01-25",
+            "amount": 300
+          }
+        ],
+        "repeating_income": [],
+        "repeating_bills": []
+      },
+      "expected": {
+        "run_out_date": "2027-01-25",
+        "surplus": null,
+        "ending_balance": 40,
+        "lowest_balance": -220,
+        "lowest_balance_date": "2027-01-31",
+        "safe_to_spend_per_week": 66.66
+      }
+    },
+    {
+      "name": "money lasts",
+      "input": {
+        "start_date": "2027-01-11",
+        "end_date": "2027-02-07",
+        "money_now": 500,
+        "weekly_spending": 35,
+        "buffer": 0,
+        "income": [
+          {
+            "date": "2027-02-01",
+            "amount": 400
+          }
+        ],
+        "bills": [
+          {
+            "date": "2027-01-25",
+            "amount": 300
+          }
+        ],
+        "repeating_income": [],
+        "repeating_bills": []
+      },
+      "expected": {
+        "run_out_date": null,
+        "surplus": 460,
+        "ending_balance": 460,
+        "lowest_balance": 95,
+        "lowest_balance_date": "2027-01-31",
+        "safe_to_spend_per_week": 66.66
+      }
+    },
+    {
+      "name": "buffer lowers only safe-to-spend",
+      "input": {
+        "start_date": "2027-01-11",
+        "end_date": "2027-02-07",
+        "money_now": 500,
+        "weekly_spending": 140,
+        "buffer": 80,
+        "income": [
+          {
+            "date": "2027-02-01",
+            "amount": 400
+          }
+        ],
+        "bills": [
+          {
+            "date": "2027-01-25",
+            "amount": 300
+          }
+        ],
+        "repeating_income": [],
+        "repeating_bills": []
+      },
+      "expected": {
+        "run_out_date": "2027-01-25",
+        "surplus": null,
+        "ending_balance": 40,
+        "lowest_balance": -220,
+        "lowest_balance_date": "2027-01-31",
+        "safe_to_spend_per_week": 40
+      }
+    },
+    {
+      "name": "ends at exactly zero",
+      "input": {
+        "start_date": "2027-01-11",
+        "end_date": "2027-02-07",
+        "money_now": 560,
+        "weekly_spending": 140,
+        "buffer": 0,
+        "income": [],
+        "bills": [],
+        "repeating_income": [],
+        "repeating_bills": []
+      },
+      "expected": {
+        "run_out_date": null,
+        "surplus": 0,
+        "ending_balance": 0,
+        "lowest_balance": 0,
+        "lowest_balance_date": "2027-02-07",
+        "safe_to_spend_per_week": 140
+      }
+    },
+    {
+      "name": "one day",
+      "input": {
+        "start_date": "2027-01-11",
+        "end_date": "2027-01-11",
+        "money_now": 100,
+        "weekly_spending": 70,
+        "buffer": 0,
+        "income": [],
+        "bills": [],
+        "repeating_income": [],
+        "repeating_bills": []
+      },
+      "expected": {
+        "run_out_date": null,
+        "surplus": 90,
+        "ending_balance": 90,
+        "lowest_balance": 90,
+        "lowest_balance_date": "2027-01-11",
+        "safe_to_spend_per_week": 700
+      }
+    },
+    {
+      "name": "same-day income and bill offset",
+      "input": {
+        "start_date": "2027-01-11",
+        "end_date": "2027-02-07",
+        "money_now": 10,
+        "weekly_spending": 0,
+        "buffer": 0,
+        "income": [
+          {
+            "date": "2027-01-20",
+            "amount": 900
+          }
+        ],
+        "bills": [
+          {
+            "date": "2027-01-20",
+            "amount": 900
+          }
+        ],
+        "repeating_income": [],
+        "repeating_bills": []
+      },
+      "expected": {
+        "run_out_date": null,
+        "surplus": 10,
+        "ending_balance": 10,
+        "lowest_balance": 10,
+        "lowest_balance_date": "2027-01-11",
+        "safe_to_spend_per_week": 2.5
+      }
+    },
+    {
+      "name": "overdrawn at the start",
+      "input": {
+        "start_date": "2027-01-11",
+        "end_date": "2027-02-07",
+        "money_now": -50,
+        "weekly_spending": 0,
+        "buffer": 0,
+        "income": [],
+        "bills": [],
+        "repeating_income": [],
+        "repeating_bills": []
+      },
+      "expected": {
+        "run_out_date": "2027-01-11",
+        "surplus": null,
+        "ending_balance": -50,
+        "lowest_balance": -50,
+        "lowest_balance_date": "2027-01-11",
+        "safe_to_spend_per_week": 0
+      }
+    },
+    {
+      "name": "boundary dates count, outside dates do not",
+      "input": {
+        "start_date": "2027-01-11",
+        "end_date": "2027-02-07",
+        "money_now": 500,
+        "weekly_spending": 0,
+        "buffer": 0,
+        "income": [
+          {
+            "date": "2027-01-10",
+            "amount": 1000
+          },
+          {
+            "date": "2027-01-11",
+            "amount": 10
+          },
+          {
+            "date": "2027-02-07",
+            "amount": 20
+          }
+        ],
+        "bills": [
+          {
+            "date": "2027-02-07",
+            "amount": 5
+          },
+          {
+            "date": "2027-02-08",
+            "amount": 1000
+          }
+        ],
+        "repeating_income": [],
+        "repeating_bills": []
+      },
+      "expected": {
+        "run_out_date": null,
+        "surplus": 525,
+        "ending_balance": 525,
+        "lowest_balance": 510,
+        "lowest_balance_date": "2027-01-11",
+        "safe_to_spend_per_week": 131.25
+      }
+    },
+    {
+      "name": "uneven cents",
+      "input": {
+        "start_date": "2027-01-11",
+        "end_date": "2027-01-14",
+        "money_now": 100,
+        "weekly_spending": 10,
+        "buffer": 0,
+        "income": [],
+        "bills": [],
+        "repeating_income": [],
+        "repeating_bills": []
+      },
+      "expected": {
+        "run_out_date": null,
+        "surplus": 94.29,
+        "ending_balance": 94.29,
+        "lowest_balance": 94.29,
+        "lowest_balance_date": "2027-01-14",
+        "safe_to_spend_per_week": 175
+      }
+    },
+    {
+      "name": "stipend, biweekly paycheck and rent",
+      "input": {
+        "start_date": "2027-01-11",
+        "end_date": "2027-03-14",
+        "money_now": 300,
+        "weekly_spending": 70,
+        "buffer": 0,
+        "income": [],
+        "bills": [],
+        "repeating_income": [
+          {
+            "amount": 600,
+            "frequency": "monthly",
+            "day_of_month": 1
+          },
+          {
+            "amount": 200,
+            "frequency": "biweekly",
+            "first_date": "2027-01-15"
+          }
+        ],
+        "repeating_bills": [
+          {
+            "amount": 700,
+            "frequency": "monthly",
+            "day_of_month": 1
+          }
+        ]
+      },
+      "expected": {
+        "run_out_date": null,
+        "surplus": 470,
+        "ending_balance": 470,
+        "lowest_balance": 260,
+        "lowest_balance_date": "2027-01-14",
+        "safe_to_spend_per_week": 105
+      }
+    }
+  ],
+  "expand": [
+    {
+      "name": "monthly includes both boundary dates",
+      "event": {
+        "amount": 700,
+        "frequency": "monthly",
+        "day_of_month": 1
+      },
+      "start_date": "2027-01-01",
+      "end_date": "2027-03-01",
+      "dates": [
+        "2027-01-01",
+        "2027-02-01",
+        "2027-03-01"
+      ]
+    },
+    {
+      "name": "monthly crosses the new year",
+      "event": {
+        "amount": 700,
+        "frequency": "monthly",
+        "day_of_month": 1
+      },
+      "start_date": "2026-11-15",
+      "end_date": "2027-01-31",
+      "dates": [
+        "2026-12-01",
+        "2027-01-01"
+      ]
+    },
+    {
+      "name": "monthly on the 31st uses the last day of short months",
+      "event": {
+        "amount": 700,
+        "frequency": "monthly",
+        "day_of_month": 31
+      },
+      "start_date": "2028-01-01",
+      "end_date": "2028-04-30",
+      "dates": [
+        "2028-01-31",
+        "2028-02-29",
+        "2028-03-31",
+        "2028-04-30"
+      ]
+    },
+    {
+      "name": "monthly waits for its first date",
+      "event": {
+        "amount": 700,
+        "frequency": "monthly",
+        "day_of_month": 1,
+        "first_date": "2027-02-15"
+      },
+      "start_date": "2027-01-01",
+      "end_date": "2027-04-01",
+      "dates": [
+        "2027-03-01",
+        "2027-04-01"
+      ]
+    },
+    {
+      "name": "biweekly keeps its rhythm from a past payday",
+      "event": {
+        "amount": 200,
+        "frequency": "biweekly",
+        "first_date": "2027-01-01"
+      },
+      "start_date": "2027-01-11",
+      "end_date": "2027-02-12",
+      "dates": [
+        "2027-01-15",
+        "2027-01-29",
+        "2027-02-12"
+      ]
+    },
+    {
+      "name": "weekly crosses the clock change",
+      "event": {
+        "amount": 90,
+        "frequency": "weekly",
+        "first_date": "2027-03-07"
+      },
+      "start_date": "2027-03-01",
+      "end_date": "2027-03-28",
+      "dates": [
+        "2027-03-07",
+        "2027-03-14",
+        "2027-03-21",
+        "2027-03-28"
+      ]
+    },
+    {
+      "name": "nothing before the first date",
+      "event": {
+        "amount": 90,
+        "frequency": "weekly",
+        "first_date": "2027-01-22"
+      },
+      "start_date": "2027-01-11",
+      "end_date": "2027-02-01",
+      "dates": [
+        "2027-01-22",
+        "2027-01-29"
+      ]
+    }
+  ]
+}

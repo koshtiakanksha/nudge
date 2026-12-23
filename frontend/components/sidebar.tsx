@@ -22,7 +22,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { AppMode } from "@/types/api";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Today", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Today", icon: LayoutDashboard },
   { href: "/forecast", label: "Forecast", icon: TrendingUp },
   { href: "/anomalies", label: "Alerts", icon: AlertTriangle },
   { href: "/budget", label: "Budget", icon: Wallet },
@@ -58,7 +58,7 @@ export function Sidebar() {
   return (
     <aside className="w-60 shrink-0 border-r border-line bg-paper hidden md:flex flex-col">
       <div className="px-6 pt-8 pb-6">
-        <Link href="/" className="flex items-baseline gap-1.5">
+        <Link href="/dashboard" className="flex items-baseline gap-1.5">
           <span className="font-display text-2xl font-semibold text-moss tracking-tight">
             Nudge
           </span>
