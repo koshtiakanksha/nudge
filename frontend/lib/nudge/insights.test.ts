@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { addDays } from "../runway";
+import { bought, stateWith, WED } from "./fixtures";
+import { envelopeUse, insights } from "./insights";
+
+const text = (log: ReturnType<typeof bought>[], kind: string, more = {}) =>
+  insights(stateWith({ log, ...more }), WED).filter((i) => i.kind === kind).map((i) => i.text);
+const daily = (amount: (day: string) => number, days = 28) =>
+  Array.from({ length: days }, (_, i) => addDays(WED, -i)).map((day, i) => bought(day, `item${i}`, amount(day)));
+
+describe("insights", () => {
+  it("waits for a week of purchases", () => {
+    expect(insights(stateWith({ log: [bought(WED, "coffee", 5)] }), WED).map((i) => i.text)).toEqual([
+      "Patterns show up here after a week of logging. So far: 1 purchase, $5.",
+    ]);
+  });
+  it("adds up repeat purchases and the biggest envelope", () => {
+    const log = Array.from({ length: 6 }, (_, i) => bought(addDays(WED, -5 * i), i % 2 ? "coffee" : "coffee run", 5));
+    expect(text(log, "repeat")).toEqual(["Coffee: 6 times in 26 days, $30. That's about $421 a year."]);
+    expect(text(log, "top")).toEqual(["Eating out is 100% of your spending in the last 30 days ($30)."]);
+  });
+  it("compares weekends with weekdays", () => {
+    const isWeekend = (day: string) => [0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay());
+    expect(text(daily((d) => (isWeekend(d) ? 30 : 10)), "weekend")).toEqual(["Weekends cost you 3.0× a weekday ($30 vs $10 a day)."]);
+    expect(text(daily(() => 10), "weekend")).toEqual([]);
+  });
+  it("notices spending after payday", () => {
+    const log = daily((d) => (d >= "2027-01-01" && d <= "2027-01-03" ? 40 : 10));
+    expect(text(log, "payday", { paydays: ["2027-01-01"] })).toEqual(["In the 3 days from payday you spend 3.0× your normal day."]);
+    expect(text(log, "payday")).toEqual([]);
+  });
+  describe("charges that look monthly", () => {
+    // Logged out of order, which shouldn't matter.
+    const log = [bought("2026-12-31", "spotify", 6), bought("2026-12-01", "spotify", 6), ...daily(() => 10, 8)];
+    const find = (more = {}) => insights(stateWith({ log, ...more }), WED).find((i) => i.kind === "monthly")?.bill;
+    it("are offered as a bill on the next date, keeping the 31st", () => {
+      expect(find()).toMatchObject({ key: "spotify", item: { name: "Spotify", amount: 6, next: "2027-01-31", dayOfMonth: 31 } });
+    });
+    it("aren't offered again after a no, or once they're a bill", () => {
+      expect(find({ dismissed: ["spotify"] })).toBeUndefined();
+      expect(find({ bills: [{ ...stateWith().bills[0], name: "Spotify" }] })).toBeUndefined();
+    });
+  });
+});
+
+describe("envelopeUse", () => {
+  it("counts from Monday or the 1st, without planned items", () => {
+    const log = [
+      bought("2027-01-03", "old", 9), bought("2027-01-04", "new", 40), bought("2027-01-02", "socks", 12, "shop"),
+      bought("2026-12-31", "boots", 50, "shop"), bought(WED, "Trip", 400, "other", "planned"),
+    ];
+    const used = Object.fromEntries(envelopeUse(stateWith({ log }), WED).map((e) => [e.envelope.id, [e.used, e.over]]));
+    expect(used).toMatchObject({ eat: [40, 5], shop: [12, 0], other: [0, 0] });
+  });
+});

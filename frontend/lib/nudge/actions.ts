@@ -1,0 +1,107 @@
+/** Every change the user can make. Each returns a new state and leaves the old one alone. */
+import { add } from "./money";
+import type { Purchase } from "./quick-add";
+import { newId, OTHER, type Envelope, type Goal, type LogItem, type NudgeState, type PlannedItem, type RepeatingItem } from "./state";
+import { replanWeek } from "./week";
+
+/** Purchases from before setup were already out of the starting balance. */
+const affectsBalance = (state: NudgeState, item: LogItem) => state.startedOn === null || item.date >= state.startedOn;
+
+export function finishSetup(state: NudgeState, today: string): NudgeState {
+  return replanWeek({ ...state, setupDone: true, startedOn: today }, today);
+}
+
+/** For edits to the plan itself, which set this week's amount again. */
+export function editPlan(
+  state: NudgeState,
+  changes: Partial<Pick<NudgeState, "balance" | "end" | "cushion" | "incomes" | "bills" | "goals" | "plans">>,
+  today: string
+): NudgeState {
+  return replanWeek({ ...state, ...changes }, today);
+}
+
+export const addRepeating = (state: NudgeState, list: "incomes" | "bills", item: RepeatingItem, today: string) =>
+  editPlan(state, { [list]: [...state[list], item] }, today);
+export const addGoal = (state: NudgeState, goal: Goal, today: string) => editPlan(state, { goals: [...state.goals, goal] }, today);
+export const addPlan = (state: NudgeState, plan: PlannedItem, today: string) => editPlan(state, { plans: [...state.plans, plan] }, today);
+
+export function removeFromPlan(state: NudgeState, list: "incomes" | "bills" | "goals" | "plans", id: string, today: string): NudgeState {
+  const items: { id: string }[] = state[list];
+  return editPlan(state, { [list]: items.filter((item) => item.id !== id) }, today);
+}
+
+// --- Purchases ------------------------------------------------------------------
+
+export function logPurchase(state: NudgeState, purchase: Purchase, envelope: string, learn?: string | null): NudgeState {
+  const item: LogItem = { id: newId(), date: purchase.date, text: purchase.text, amount: purchase.amount, envelope };
+  return {
+    ...state,
+    log: [...state.log, item],
+    balance: affectsBalance(state, item) ? add(state.balance, -item.amount) : state.balance,
+    learned: learn ? { ...state.learned, [learn]: envelope } : state.learned,
+  };
+}
+
+export function deleteLogItem(state: NudgeState, id: string): NudgeState {
+  const item = state.log.find((l) => l.id === id);
+  if (!item) return state;
+  return {
+    ...state,
+    log: state.log.filter((l) => l !== item),
+    balance: affectsBalance(state, item) ? add(state.balance, item.amount) : state.balance,
+  };
+}
+
+/**
+ * Answers "Did this happen?". Yes takes it off (or adds it to) the balance. No
+ * drops it, which is also right if it was already logged as a purchase.
+ */
+export function answerPlanned(state: NudgeState, list: "goals" | "plans", id: string, happened: boolean, today: string): NudgeState {
+  const item = list === "goals" ? state.goals.find((g) => g.id === id) : state.plans.find((p) => p.id === id);
+  if (!item) return state;
+  const amount = "direction" in item && item.direction === "in" ? -item.amount : item.amount;
+  const paid: NudgeState = happened
+    ? {
+        ...state,
+        balance: add(state.balance, -amount),
+        log: [...state.log, { id: newId(), date: today, text: item.name, amount, envelope: OTHER, kind: "planned" }],
+      }
+    : state;
+  return removeFromPlan(paid, list, id, today);
+}
+
+// --- Bank match -----------------------------------------------------------------
+
+/** Sets the balance to the bank's. Returns the money that wasn't logged, negative if there's more than expected. */
+export function matchBank(state: NudgeState, bank: number, today: string): { state: NudgeState; unlogged: number } {
+  const unlogged = add(state.balance, -bank);
+  const log: LogItem[] =
+    unlogged > 0.5
+      ? [...state.log, { id: newId(), date: today, text: "not logged (bank match)", amount: unlogged, envelope: OTHER, kind: "match" }]
+      : state.log;
+  return { state: { ...state, balance: bank, log, lastMatch: today }, unlogged };
+}
+
+// --- Envelopes ------------------------------------------------------------------
+
+// Envelopes guide spending but don't set this week's amount, so these leave it alone.
+
+export const addEnvelope = (state: NudgeState, envelope: Envelope): NudgeState => ({ ...state, envelopes: [...state.envelopes, envelope] });
+
+export const setEnvelopeLimit = (state: NudgeState, id: string, limit: number): NudgeState => ({
+  ...state,
+  envelopes: state.envelopes.map((e) => (e.id === id ? { ...e, limit } : e)),
+});
+
+/** Moves its purchases and learned words to Other, which itself can't be removed. */
+export function removeEnvelope(state: NudgeState, id: string): NudgeState {
+  if (id === OTHER) return state;
+  return {
+    ...state,
+    envelopes: state.envelopes.filter((e) => e.id !== id),
+    log: state.log.map((l) => (l.envelope === id ? { ...l, envelope: OTHER } : l)),
+    learned: Object.fromEntries(Object.entries(state.learned).map(([word, to]) => [word, to === id ? OTHER : to])),
+  };
+}
+
+export const dismissMonthly = (state: NudgeState, text: string): NudgeState => ({ ...state, dismissed: [...state.dismissed, text] });
