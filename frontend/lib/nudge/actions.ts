@@ -1,5 +1,5 @@
 /** Every change the user can make. Each returns a new state and leaves the old one alone. */
-import { affectsPlan, kindIn, withKind } from "./categories";
+import { affectsPlan, kindIn, PER_YEAR, withKind } from "./categories";
 import { add } from "./money";
 import { learn, nameToLearn, type Purchase } from "./quick-add";
 import { bankEffect, monthOf } from "./history";
@@ -63,11 +63,12 @@ export const removeGoal = (state: NudgeState, id: string, today: string) => edit
 export const setBudget = (state: NudgeState, budget: number | null, today: string) => replanWeek({ ...state, budget }, today);
 
 /** From this month on. What's already waiting stays, unless it's let go. */
-export function setInvestGoal(state: NudgeState, amount: number, today: string, letGo = false): NudgeState {
+export function setInvestGoal(state: NudgeState, typed: number, today: string, letGo = false, per: "week" | "biweekly" | "month" = "month"): NudgeState {
+  const amount = add((typed * PER_YEAR[per]) / 12);
   const from = today.slice(0, 7);
   const goals = state.investGoals ?? [];
   const fresh = letGo || goals.some((g) => g.from === from && g.fresh);
-  return replanWeek({ ...state, investGoals: [...goals.filter((g) => g.from !== from), { from, amount, ...(fresh ? { fresh: true as const } : {}) }] }, today);
+  return replanWeek({ ...state, investGoals: [...goals.filter((g) => g.from !== from), { from, amount, ...(fresh ? { fresh: true as const } : {}), ...(per === "month" ? {} : { typed: { amount: typed, per } }) }] }, today);
 }
 
 // --- Purchases ------------------------------------------------------------------
@@ -251,6 +252,19 @@ export function removeCategory(state: NudgeState, id: string, today: string): Nu
     learned: Object.fromEntries(Object.entries(state.learned).filter(([, to]) => to !== id)),
   };
   return affectsPlan(category) ? replanWeek(next, today) : next;
+}
+
+/**
+ * Removes a spending category and moves what was in it to Other. Savings and
+ * investments stay where they are, or they'd turn into spending.
+ */
+export function deleteCategory(state: NudgeState, id: string, today: string): NudgeState {
+  if (id === OTHER || findCategory(state, id)?.type !== "spending") return removeCategory(state, id, today);
+  const history = state.history.map((past) => {
+    const { [id]: moved, ...totals } = past.totals;
+    return moved === undefined ? past : { ...past, totals: { ...totals, [OTHER]: add(totals[OTHER] ?? 0, moved) } };
+  });
+  return removeCategory({ ...state, history, log: state.log.map((l) => (l.category === id ? { ...l, category: OTHER } : l)) }, id, today);
 }
 
 // --- Remembered stores ------------------------------------------------------------

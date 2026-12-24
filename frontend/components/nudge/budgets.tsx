@@ -26,7 +26,7 @@ export function BudgetBars({ state, today }: { state: NudgeState; today: string 
       <p className="mt-6 border-t border-line pt-4">
         All budgets this month: <span className="tabular-nums">{exactMoney(found.used)}</span> of <span className="tabular-nums">{exactMoney(found.of)}</span>
       </p>
-      {found.typedWeekly && <p className="mt-1 text-sm text-slate">Whole-month totals count here, but not in the weekly bars.</p>}
+      {found.typedWeekly && <p className="mt-1 text-sm text-slate">Whole-month totals count here, but not in weekly or 2-week bars.</p>}
     </section>
   );
 }

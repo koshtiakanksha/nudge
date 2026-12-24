@@ -1,7 +1,7 @@
 /** Optional limits for each category, and the bills that are the same every time. */
-import { activeCategories, isAutomatic, isBudget, usualMonth } from "./categories";
+import { activeCategories, isAutomatic, isBudget, PER_YEAR, usualMonth } from "./categories";
 import { addDays } from "../runway";
-import { monthEnd, monthStart, mondayOf, shortDay } from "./dates";
+import { monthEnd, daysBetween, monthStart, mondayOf, shortDay, twoWeeksOf } from "./dates";
 import { monthOf, typedFor } from "./history";
 import { add, exactMoney } from "./money";
 import type { Category, LogItem, NudgeState } from "./state";
@@ -17,7 +17,10 @@ export const hasLimits = (state: NudgeState) => limited(state).length > 0;
 /** Payments that repeat. Their categories' limits don't include them, or rent could use up a week of Other. */
 const bills = (state: NudgeState) => activeCategories(state).filter((c) => c.type === "spending" && isAutomatic(c) && c.per !== "once") as (Category & { next: string })[];
 
-const isWeekly = (category: Category) => category.per === "week";
+const isMonthly = (category: Category) => category.per === "month";
+
+/** What all the limits come to in a month: 52 weeks, or 26 times two weeks, over 12 months. */
+export const totalLimits = (state: NudgeState) => add(limited(state).reduce((sum, c) => sum + c.amount * PER_YEAR[c.per], 0) / 12);
 const total = (items: LogItem[]) => add(...items.map((l) => l.amount));
 
 /** Everyday spending in a category between two days, both included. */
@@ -48,23 +51,24 @@ export interface BudgetRow {
   look: "under" | "over" | "paid" | "due";
 }
 
+const PERIOD = { week: "week", biweekly: "2 weeks", month: "month", once: "" } as const;
+
 function limitRow(state: NudgeState, category: Category, today: string): BudgetRow {
-  const weekly = isWeekly(category);
-  const used = weekly ? usedIn(state, category.id, mondayOf(today), today) : usedThisMonth(state, category.id, today);
+  const start = isMonthly(category) ? monthStart(today) : category.per === "biweekly" ? twoWeeksOf(today, state.startedOn) : mondayOf(today);
+  const resets = isMonthly(category) ? addDays(monthEnd(today), 1) : addDays(start, category.per === "biweekly" ? 14 : 7);
+  const used = isMonthly(category) ? usedThisMonth(state, category.id, today) : usedIn(state, category.id, start, today);
   const left = add(category.amount, -used);
-  const period = weekly ? "week" : "month";
+  const period = PERIOD[category.per];
   return {
     id: category.id,
     name: category.name,
     amount: `${exactMoney(used)} of ${exactMoney(category.amount)} / ${period}`,
-    note: left < 0 ? `${exactMoney(-left)} over this ${period}` : `${exactMoney(left)} left · resets ${weekly ? "Monday" : shortDay(addDays(monthEnd(today), 1))}`,
+    note: left < 0 ? `${exactMoney(-left)} over ${category.per === "biweekly" ? "these" : "this"} ${period}` : `${exactMoney(left)} left · resets ${!isMonthly(category) && daysBetween(today, resets) <= 7 ? "Monday" : shortDay(resets)}`,
     used,
     of: category.amount,
     look: left < 0 ? "over" : "under",
   };
 }
-
-const PERIOD = { week: "week", biweekly: "2 weeks", month: "month", once: "" } as const;
 
 function billRow(state: NudgeState, bill: Category & { next: string }, today: string): BudgetRow {
   const last = paidThisMonth(state, bill, today).sort((a, b) => a.date.localeCompare(b.date)).at(-1);
@@ -86,7 +90,7 @@ export interface Budgets {
   used: number;
   /** Weekly limits count as a month's worth: 52 weeks over 12 months. */
   of: number;
-  /** A whole-month total is in the sum above, but not in its weekly bar. */
+  /** A whole-month total is in the sum above, but not in the bar of a shorter limit. */
   typedWeekly: boolean;
 }
 
@@ -99,7 +103,7 @@ export function budgets(state: NudgeState, today: string): Budgets | null {
     rows: [...limits.map((c) => limitRow(state, c, today)), ...fixed.map((b) => billRow(state, b, today))],
     used: add(...limits.map((c) => usedThisMonth(state, c.id, today)), ...fixed.map((b) => total(paidThisMonth(state, b, today)))),
     of: usualMonth(state).spent,
-    typedWeekly: limits.some((c) => isWeekly(c) && typedFor(state, monthOf(today), c.id) > 0),
+    typedWeekly: limits.some((c) => !isMonthly(c) && typedFor(state, monthOf(today), c.id) > 0),
   };
 }
 

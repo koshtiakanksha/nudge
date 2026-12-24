@@ -7,7 +7,6 @@ import { blankState, type NudgeState } from "@/lib/nudge/state";
 import { makeBill } from "@/lib/nudge/schedule";
 import { AddScreen, type Draft } from "./add-screen";
 import { Arrived } from "./address";
-import { CategoryForm } from "./categories";
 import { EditEntry } from "./edit-entry";
 import { GoalForm } from "./goals";
 import { InsightsScreen } from "./insights-screen";
@@ -234,10 +233,10 @@ describe("Budgets", () => {
   it("are set in Settings, with the monthly total at the bottom", () => {
     const html = settings({ categories: limits() });
     for (const words of ['aria-label="Limit for Groceries"', 'value="60"', 'value="35"', 'placeholder="No limit"']) expect(html).toContain(words);
-    expect(textOf(html)).toContain("Groceries a week · Edit");
+    expect(html).toMatch(/<select aria-label="How often for Groceries"[^>]*><option value="week" selected="">Weekly<\/option><option value="biweekly">Every 2 weeks<\/option><option value="month">Monthly</);
     expect(textOf(html)).toContain("Not counting Rent, $500 a month, which adds itself.");
-    expect(textOf(html)).toContain("Monthly total $1,166.67");
-    expect(textOf(html)).not.toContain("Or one limit");
+    expect(textOf(html)).toContain("Total limits per month: $666.67");
+    expect(html).not.toContain("One limit for the whole month");
   });
 });
 
@@ -248,21 +247,19 @@ describe("Settings", () => {
     for (const words of ["Let go of the $100 waiting", "Match your bank", "Card owed now", "Pay Every 2 weeks, next Jan 15 +$400", "Rent Monthly, next Feb 1 $500", "Remembered stores", "Export", "Import", "Start over"]) expect(textOf(html)).toContain(words);
     expect(html).toContain('aria-label="Forget walmart"');
   });
-  it("has categories and budgets as one list", () => {
+  it("has categories and budgets as one list, changed in place", () => {
     const html = settings({ bills: [INVEST, { ...INVEST, id: "em", name: "Emergency fund", type: "saving", amount: 50 }] });
-    const text = textOf(html);
-    expect(text).toMatch(/Categories and budgets .* Spending Groceries a week · Edit Eating out .* Investments Invest goal a month Index fund Edit Savings Emergency fund a month · Edit New category/);
-    expect(text.match(/Groceries/g)).toHaveLength(1);
+    const names = Array.from(html.matchAll(/aria-label="Name of ([^"]+)"/g), (m) => m[1]);
+    expect(names).toEqual(["Groceries", "Eating out", "Fun", "Shopping", "Other", "Index fund", "Emergency fund"]);
+    for (const name of names) expect(html.includes(`aria-label="Remove ${name}"`), name).toBe(name !== "Other"); // entries without a home go there
     expect(html).toMatch(/aria-label="Set aside for Emergency fund"[^>]*value="50"/);
-    expect(text).not.toMatch(/envelope|bills|Past months/i);
+    expect(textOf(html)).toContain("+ Add category");
+    expect(textOf(html.slice(html.indexOf("Categories and budgets"), html.indexOf("Repeats")))).not.toMatch(/Edit|Save|Kind/);
   });
-  it("changes everything about a category in one form", () => {
-    const form = (changes = {}) => renderToStaticMarkup(<CategoryForm {...props} category={{ id: "eat", name: "Eating out", amount: 35, per: "week", type: "spending", ...changes }} close={nothing} />);
-    expect(textOf(form())).toMatch(/Name Kind .* Limit For a month a week Save Cancel Remove/);
-    expect(form()).toContain('value="35"');
-    expect(form()).toContain('<option value="week" selected="">');
-    expect(textOf(form({ type: "saving" }))).toContain("Set aside");
-    expect(textOf(form({ type: "investing" }))).not.toContain("Limit");
+  it("shows the invest goal the way it was typed", () => {
+    const html = settings({ investGoals: [{ from: "2027-01", amount: 108.33, typed: { amount: 25, per: "week" } }] });
+    expect(html).toMatch(/aria-label="Invest goal"[^>]*value="25"/);
+    expect(html).toMatch(/aria-label="How often for the invest goal"[^>]*><option value="week" selected="">/);
   });
   it("starts forms from the saved values", () => {
     const goal = renderToStaticMarkup(<GoalForm {...props} state={now()} goal={{ id: "g", name: "Trip", amount: 300, date: "2027-03-10" }} close={nothing} />);
@@ -271,13 +268,11 @@ describe("Settings", () => {
     for (const value of ["Pay", "400", "2027-01-15"]) expect(income).toContain(`value="${value}"`);
     const rent = renderToStaticMarkup(<RepeatForm {...props} state={now()} row={{ payment: { ...RENT, next: "2027-02-01" } }} close={nothing} />);
     expect(rent).toContain('<option value="home" selected="">Housing</option>');
-    const other = textOf(renderToStaticMarkup(<CategoryForm {...props} category={now().categories.at(-1)!} close={nothing} />));
-    expect(other).not.toMatch(/Kind|Remove/);
   });
   it("is the first page for new people, with only what they need", () => {
     const text = textOf(renderToStaticMarkup(<SettingsScreen {...props} state={blankState(WED)} canSave replace={nothing} onStart={nothing} />));
-    expect(text).toMatch(/Set up Nudge .* Money in bank Card owed \(optional\) Categories and budgets .* Rent a month · Edit Groceries .* New category .* Import .* Start $/);
-    expect(text).not.toMatch(/Repeats|Forecast until|Match your bank|Start over|Or one limit/);
+    expect(text).toMatch(/Set up Nudge .* Money in bank Card owed \(optional\) Categories and budgets Spending .* \+ Add category Investments Invest goal .* Total limits per month: \$0 .* Import .* Start $/);
+    expect(text).not.toMatch(/Repeats|Forecast until|Match your bank|Start over/);
     expect(textOf(settings())).not.toContain("Set up Nudge");
   });
 });

@@ -18,6 +18,7 @@ type Screen = "month" | "add" | "insights" | "settings";
 const ADDRESSES: Record<string, Screen> = { month: "month", add: "add", insights: "insights", settings: "settings", week: "month", history: "month", plan: "insights", setup: "settings" };
 
 const TOAST_MS = 3500;
+const QUICK_MS = 1200;
 const UNDO_MS = 8000; // longer, so there's time to reach it
 
 /** The screen is kept in the address (#insights), so Back and refresh work. */
@@ -40,10 +41,10 @@ export function NudgeApp() {
   const [toast, setToast] = useState<{ message: string; undo?: () => boolean } | null>(null);
   const timer = useRef<number>();
   const undoLast = useRef<() => () => boolean>();
-  const say = useCallback<Say>((message, undo) => {
+  const say = useCallback<Say>((message, undo, quick) => {
     setToast({ message, undo: undo ? undoLast.current?.() : undefined });
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setToast(null), undo ? UNDO_MS : TOAST_MS);
+    timer.current = window.setTimeout(() => setToast(null), undo ? UNDO_MS : quick ? QUICK_MS : TOAST_MS);
   }, []);
   const { view, canSave, update, replace, undoable } = useNudge(say);
   undoLast.current = undoable;

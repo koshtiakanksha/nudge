@@ -1,7 +1,7 @@
 /** Income and categories that repeat, and what's still to come. */
 import { addDays, expandRepeatingEvents } from "../runway";
 import { activeCategories, activeIncomes, isAutomatic, isPutAside } from "./categories";
-import { earlier, later, mondayOf, monthEnd, monthStart, sundayOf } from "./dates";
+import { earlier, later, mondayOf, monthEnd, monthStart, sundayOf, twoWeeksOf } from "./dates";
 import { add } from "./money";
 import { investEvents } from "./invest";
 import { newId, OTHER, type Category, type Frequency, type Goal, type LogItem, type NudgeState, type Per, type RepeatingItem } from "./state";
@@ -118,7 +118,8 @@ function savingToCome(state: NudgeState, today: string, end: string): UpcomingEv
   const events: UpcomingEvent[] = [];
   for (const item of activeCategories(state)) {
     if (!isPutAside(item) || isAutomatic(item) || (item.type === "investing" && state.investGoals)) continue;
-    const [start, last] = item.per === "month" ? [monthStart, monthEnd] : [mondayOf, sundayOf];
+    const twoWeeks = (day: string) => twoWeeksOf(day, state.startedOn);
+    const [start, last] = item.per === "month" ? [monthStart, monthEnd] : item.per === "biweekly" ? [twoWeeks, (day: string) => addDays(twoWeeks(day), 13)] : [mondayOf, sundayOf];
     const typed = item.per === "month" ? state.history.find((past) => past.month === today.slice(0, 7))?.totals[item.id] ?? 0 : 0;
     let left = Math.max(0, add(item.amount, -typed, -paidInto(state, item.id, start(today), today)));
     for (let date = last(today); date <= end; date = last(addDays(date, 1))) {

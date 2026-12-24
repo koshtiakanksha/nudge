@@ -40,7 +40,7 @@ export function SettingsScreen({ state, today, canSave, update, replace, say, on
   const start = () => {
     const wrong = page.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
     if (wrong || !entered) {
-      setProblem(wrong ? "One amount can't be read. Use numbers like 120 or 120.50." : "Add the money in your bank first.");
+      setProblem(wrong ? "Check the box in red. Amounts look like 120 or 120.50, and a category needs a name." : "Add the money in your bank first.");
       return (wrong ?? page.current?.querySelector("input"))?.focus();
     }
     update(finishSetup);
@@ -76,7 +76,7 @@ export function SettingsScreen({ state, today, canSave, update, replace, say, on
       </div>
 
       <h2 className="mb-1 mt-10 font-display text-xl">Categories and budgets</h2>
-      <Categories {...lists} first={first} />
+      <Categories {...lists} />
 
       {first ? (
         <Card className="mt-10">

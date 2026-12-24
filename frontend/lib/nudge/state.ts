@@ -95,6 +95,8 @@ export interface InvestGoal {
   amount: number;
   /** Anything still waiting from before was let go. */
   fresh?: true;
+  /** What was typed, if it isn't a monthly amount. `amount` is what that comes to in a month. */
+  typed?: { amount: number; per: "week" | "biweekly" };
 }
 
 /** The numbers behind this week's amount, saved with it so the explanation always matches. */
@@ -276,6 +278,8 @@ function readPlans(saved: Fields): { incomes: RepeatingItem[]; categories: Categ
   };
 }
 
+const typedGoal = (typed: Fields) => ({ amount: amount(typed.amount), per: oneOf(typed.per, ["week", "biweekly"] as const) });
+
 function category(item: Fields): Category {
   const id = text(item.id);
   const base = { id, name: text(item.name), amount: amount(item.amount), per: oneOf(item.per, ["week", "biweekly", "month", "once"] as const) };
@@ -364,7 +368,7 @@ export function readState(value: unknown, backupFormat?: number): NudgeState | n
       ...(saved.budget === undefined ? {} : { budget: optional(saved.budget, amount) }),
       ...(saved.investGoals === undefined
         ? {}
-        : { investGoals: list(saved.investGoals, (g) => ({ from: month(g.from), amount: amount(g.amount), ...(g.fresh === true ? { fresh: true as const } : {}) })) }),
+        : { investGoals: list(saved.investGoals, (g) => ({ from: month(g.from), amount: amount(g.amount), ...(g.fresh === true ? { fresh: true as const } : {}), ...(g.typed === undefined ? {} : { typed: typedGoal(fields(g.typed)) }) })) }),
       ...(saved.recapSeen === undefined ? {} : { recapSeen: month(saved.recapSeen) }),
     };
   } catch (error) {

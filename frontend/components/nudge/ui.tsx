@@ -8,7 +8,7 @@ import { parseMoney } from "@/lib/student-plan";
 export const AMOUNT_ERROR = "Enter an amount like 120 or 120.50";
 
 // 16px text stops iPhones from zooming in when a field is tapped.
-const CONTROL = "h-11 w-full min-w-0 rounded-md border border-line bg-card px-3 text-base text-ink placeholder:text-slate/60";
+export const CONTROL = "h-11 w-full min-w-0 rounded-md border border-line bg-card px-3 text-base text-ink placeholder:text-slate/60";
 
 export function Card({ children, className }: { children: React.ReactNode; className?: string }) {
   return <div className={cn("rounded-lg border border-line bg-card p-5", className)}>{children}</div>;
