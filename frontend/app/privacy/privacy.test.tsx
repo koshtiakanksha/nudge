@@ -11,6 +11,8 @@ it("says first that numbers stay in the browser, and keeps the database for the 
   const [app, signedIn] = textOf(renderToStaticMarkup(<PrivacyPage />)).split("If you sign in to the earlier version");
   expect(app).toContain("Nudge keeps your numbers in your browser.");
   expect(app).not.toMatch(/database|Supabase|Claude|Plaid/);
+  expect(app).toContain("counts visits with Vercel Web Analytics");
+  expect(app).not.toMatch(/no analytics/i);
   for (const name of ["Supabase", "Plaid", "Claude"]) expect(signedIn).toContain(name);
 });
 

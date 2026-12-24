@@ -41,11 +41,18 @@ export default function PrivacyPage() {
 
         <Section title="What isn't collected">
           <p>
-            No bank login, no ads, no analytics and no AI. Store names and typos are worked out on your device.
+            No bank login, no ads and no AI. Store names and typos are worked out on your device.
           </p>
           <p>
             Like any website, Nudge&apos;s host (Vercel) gets basic details when your browser loads the page, such as your IP address. Your numbers aren&apos;t part of that.
           </p>
+        </Section>
+
+        <Section title="Counting visits">
+          <p>
+            Nudge counts visits with Vercel Web Analytics, on every page. It records which page was opened and when, the site you came from, your rough location (such as your city), and your device and browser type. It doesn&apos;t use cookies or tie visits to you.
+          </p>
+          <p>It never gets your numbers, or anything else you type.</p>
         </Section>
 
         <Section title="How to delete it">

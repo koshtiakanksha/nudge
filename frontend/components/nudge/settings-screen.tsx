@@ -51,7 +51,7 @@ export function SettingsScreen({ state, today, canSave, update, replace, say, on
   return (
     <div ref={page} onChange={() => setProblem(null)} className={first ? "pb-10" : undefined}>
       <h1 className="mt-4 font-display text-3xl">{first ? "Set up Nudge" : "Settings"}</h1>
-      {first && <p className="mt-2 text-slate">Only the money in your bank is needed. No account and no bank login. Everything stays in this browser.</p>}
+      {first && <p className="mt-2 text-slate">Only the money in your bank is needed. No account and no bank login. What you type stays in this browser.</p>}
 
       <div className="mt-6 grid grid-cols-2 items-end gap-3">
         <SavedAmount

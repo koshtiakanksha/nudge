@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AuthShell } from "@/components/auth-shell";
 import { OfflineSupport } from "@/components/offline-support";
+import { PageViews } from "@/components/page-views";
 
 export const metadata: Metadata = {
   title: "Nudge — your personal finance copilot",
@@ -24,6 +25,7 @@ export default function RootLayout({
       <body className="font-body bg-paper text-ink min-h-screen">
         <AuthShell>{children}</AuthShell>
         <OfflineSupport />
+        <PageViews />
       </body>
     </html>
   );
