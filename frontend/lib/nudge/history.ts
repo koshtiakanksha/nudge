@@ -37,11 +37,6 @@ export function beforeSetup(state: NudgeState, month: string): "yes" | "partly" 
 /** Finished months from the last two years, newest first. */
 export const pastMonths = (today: string) => Array.from({ length: MONTHS_TO_PICK }, (_, i) => addMonths(monthOf(today), -1 - i));
 
-/** The ones that haven't been typed in. */
-export function monthsToAdd(state: NudgeState, today: string): string[] {
-  return pastMonths(today).filter((month) => !typedMonth(state, month));
-}
-
 // --- One month --------------------------------------------------------------------
 
 const loggedIn = (state: NudgeState, month: string): LogItem[] => state.log.filter((l) => monthOf(l.date) === month);

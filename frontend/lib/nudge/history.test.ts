@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { deletePastMonth, saveIncome, removeCategory, removeIncome, saveCategory, savePastMonth } from "./actions";
 import { bought, stateWith, WED } from "./fixtures";
 import { forecast } from "./forecast";
-import { addMonths, firstMonth, monthName, monthSpending, monthsToAdd, monthView, yearView } from "./history";
+import { addMonths, firstMonth, monthName, monthSpending, monthView, pastMonths, yearView } from "./history";
 import { insights } from "./insights";
 import { catchUp, makeBill, makeRepeating } from "./schedule";
 import type { NudgeState } from "./state";
@@ -37,9 +37,9 @@ describe("past months", () => {
     expect(edited.history).toEqual([{ month: "2026-10", totals: { eat: 40 } }, { month: NOV, totals: { eat: 50 } }]);
     expect(deletePastMonth(added, NOV, WED)).toEqual(state);
   });
-  it("offers finished months that aren't there yet", () => {
-    const months = monthsToAdd(added, WED);
-    expect(months.slice(0, 2)).toEqual(["2026-12", "2026-10"]);
+  it("can be any finished month of the last two years", () => {
+    const months = pastMonths(WED);
+    expect(months.slice(0, 2)).toEqual(["2026-12", "2026-11"]);
     expect(months[months.length - 1]).toBe("2025-01");
   });
   it("keep a category that's been removed", () => {

@@ -7,7 +7,6 @@ import { blankState, type NudgeState } from "@/lib/nudge/state";
 import { makeBill } from "@/lib/nudge/schedule";
 import { AddScreen, type Draft } from "./add-screen";
 import { Arrived } from "./address";
-import { LimitQuestion } from "./budgets";
 import { CategoryForm } from "./categories";
 import { EditEntry } from "./edit-entry";
 import { GoalForm } from "./goals";
@@ -15,7 +14,7 @@ import { InsightsScreen } from "./insights-screen";
 import { MonthScreen } from "./month-screen";
 import { Recap } from "./recap";
 import { RepeatForm } from "./repeats";
-import { SettingsScreen, Welcome } from "./settings-screen";
+import { SettingsScreen } from "./settings-screen";
 import { TypedMonthForm } from "./typed-month";
 
 const nothing = () => {};
@@ -33,7 +32,7 @@ const limits = () => stateWith({ bills: [RENT, { ...INVEST, id: "home", name: "H
 const pay = (amount: number, date = WED) => ({ ...bought(date, "Pay", -amount, "other", "income"), source: "pay" });
 const monthHtml = (changes: Partial<NudgeState> = {}, month = "2027-01") => renderToStaticMarkup(<MonthScreen {...props} state={now(changes)} month={month} setMonth={nothing} onAdd={nothing} whole={false} setWhole={nothing} />);
 const month = (changes: Partial<NudgeState> = {}, name?: string) => textOf(monthHtml(changes, name));
-const settings = (changes: Parameters<typeof stateWith>[0] = {}) => renderToStaticMarkup(<SettingsScreen {...props} state={now(changes)} canSave replace={nothing} onMonth={nothing} />);
+const settings = (changes: Parameters<typeof stateWith>[0] = {}) => renderToStaticMarkup(<SettingsScreen {...props} state={now(changes)} canSave replace={nothing} />);
 const add = (draft: Draft | null = null, changes: Partial<NudgeState> = {}) => renderToStaticMarkup(<AddScreen {...props} state={now(changes)} draft={draft} onSaved={nothing} />);
 
 describe("This month", () => {
@@ -146,10 +145,6 @@ describe("older months", () => {
     expect(textOf(form({ history: [{ month: "2026-11", totals: { groc: 5 } }] }, "2026-11"))).toContain("Save Cancel Delete totals");
     expect(textOf(form({}, "2026-11"))).not.toContain("Delete");
   });
-  it("are listed in Settings, to edit or add", () => {
-    const text = textOf(settings({ history: [{ month: "2026-10", totals: { groc: 5 } }, { month: "2026-11", totals: { groc: 5 } }] }));
-    expect(text).toMatch(/Past months 2 .*November 2026 Edit October 2026 Edit Add whole month/);
-  });
 });
 
 describe("Add", () => {
@@ -238,10 +233,11 @@ describe("Budgets", () => {
   });
   it("are set in Settings, with the monthly total at the bottom", () => {
     const html = settings({ categories: limits() });
-    for (const words of ['value="60"', 'value="35"', 'placeholder="No limit"', 'aria-label="Groceries limit is for"']) expect(html).toContain(words);
-    expect(textOf(html)).toContain("Doesn't include Rent, $500 a month. That has its own bar.");
+    for (const words of ['aria-label="Limit for Groceries"', 'value="60"', 'value="35"', 'placeholder="No limit"']) expect(html).toContain(words);
+    expect(textOf(html)).toContain("Groceries a week · Edit");
+    expect(textOf(html)).toContain("Not counting Rent, $500 a month, which adds itself.");
     expect(textOf(html)).toContain("Monthly total $1,166.67");
-    expect(textOf(html)).not.toContain("Or one total");
+    expect(textOf(html)).not.toContain("Or one limit");
   });
 });
 
@@ -252,10 +248,21 @@ describe("Settings", () => {
     for (const words of ["Let go of the $100 waiting", "Match your bank", "Card owed now", "Pay Every 2 weeks, next Jan 15 +$400", "Rent Monthly, next Feb 1 $500", "Remembered stores", "Export", "Import", "Start over"]) expect(textOf(html)).toContain(words);
     expect(html).toContain('aria-label="Forget walmart"');
   });
-  it("lists categories by name only, with what savings set aside", () => {
-    const text = textOf(settings({ bills: [INVEST, { ...INVEST, id: "em", name: "Emergency fund", type: "saving", amount: 50 }] }));
-    expect(text).toContain("Spending Groceries Eating out Fun Shopping Other Investments Index fund Savings Emergency fund $50 a month");
-    expect(text).not.toMatch(/envelope|bills/i);
+  it("has categories and budgets as one list", () => {
+    const html = settings({ bills: [INVEST, { ...INVEST, id: "em", name: "Emergency fund", type: "saving", amount: 50 }] });
+    const text = textOf(html);
+    expect(text).toMatch(/Categories and budgets .* Spending Groceries a week · Edit Eating out .* Investments Invest goal a month Index fund Edit Savings Emergency fund a month · Edit New category/);
+    expect(text.match(/Groceries/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-label="Set aside for Emergency fund"[^>]*value="50"/);
+    expect(text).not.toMatch(/envelope|bills|Past months/i);
+  });
+  it("changes everything about a category in one form", () => {
+    const form = (changes = {}) => renderToStaticMarkup(<CategoryForm {...props} category={{ id: "eat", name: "Eating out", amount: 35, per: "week", type: "spending", ...changes }} close={nothing} />);
+    expect(textOf(form())).toMatch(/Name Kind .* Limit For a month a week Save Cancel Remove/);
+    expect(form()).toContain('value="35"');
+    expect(form()).toContain('<option value="week" selected="">');
+    expect(textOf(form({ type: "saving" }))).toContain("Set aside");
+    expect(textOf(form({ type: "investing" }))).not.toContain("Limit");
   });
   it("starts forms from the saved values", () => {
     const goal = renderToStaticMarkup(<GoalForm {...props} state={now()} goal={{ id: "g", name: "Trip", amount: 300, date: "2027-03-10" }} close={nothing} />);
@@ -267,13 +274,11 @@ describe("Settings", () => {
     const other = textOf(renderToStaticMarkup(<CategoryForm {...props} category={now().categories.at(-1)!} close={nothing} />));
     expect(other).not.toMatch(/Kind|Remove/);
   });
-  it("starts new people with two questions", () => {
-    const text = textOf(renderToStaticMarkup(<Welcome {...props} state={now({ setupDone: false, balance: 0 })} replace={nothing} onDone={nothing} />));
-    expect(text).toContain("Money in bank now Look ahead to Start");
-  });
-  it("then asks about limits, all optional", () => {
-    const text = textOf(renderToStaticMarkup(<LimitQuestion state={blankState(WED)} onDone={nothing} />));
-    expect(text).toMatch(/Want spending limits\? .* Rent Groceries Eating out Transport Shopping Fun Other Save limits No limits/);
+  it("is the first page for new people, with only what they need", () => {
+    const text = textOf(renderToStaticMarkup(<SettingsScreen {...props} state={blankState(WED)} canSave replace={nothing} onStart={nothing} />));
+    expect(text).toMatch(/Set up Nudge .* Money in bank Card owed \(optional\) Categories and budgets .* Rent a month · Edit Groceries .* New category .* Import .* Start $/);
+    expect(text).not.toMatch(/Repeats|Forecast until|Match your bank|Start over|Or one limit/);
+    expect(textOf(settings())).not.toContain("Set up Nudge");
   });
 });
 

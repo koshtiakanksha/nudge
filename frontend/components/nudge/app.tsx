@@ -9,7 +9,7 @@ import { ArrivingNumbers, TestCopyNotice } from "./address";
 import { ImportButton } from "./backup";
 import { InsightsScreen } from "./insights-screen";
 import { MonthScreen } from "./month-screen";
-import { SettingsScreen, Welcome } from "./settings-screen";
+import { SettingsScreen } from "./settings-screen";
 import { Button, Card } from "./ui";
 import { useNudge, type Say } from "./use-nudge";
 
@@ -119,7 +119,7 @@ export function NudgeApp() {
               </div>
             </Card>
           )}
-          {ready && lists && !started && <Welcome {...lists} replace={replace} onDone={() => open("month")} />}
+          {ready && lists && !started && <SettingsScreen key="first" {...lists} canSave={canSave} replace={replace} onStart={() => (open("month"), window.scrollTo(0, 0))} />}
           {started && lists && screen === "month" && (
             <MonthScreen
               {...lists}
@@ -146,18 +146,7 @@ export function NudgeApp() {
             />
           )}
           {started && lists && screen === "insights" && <InsightsScreen {...lists} month={month} setMonth={setMonth} onEntries={() => (setWhole(false), open("month"))} />}
-          {started && lists && screen === "settings" && (
-            <SettingsScreen
-              {...lists}
-              canSave={canSave}
-              replace={replace}
-              onMonth={(past) => {
-                setMonth(past);
-                setWhole(true);
-                open("month");
-              }}
-            />
-          )}
+          {started && lists && screen === "settings" && <SettingsScreen {...lists} canSave={canSave} replace={replace} />}
         </main>
       </div>
 
