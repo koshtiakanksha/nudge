@@ -17,9 +17,10 @@ no bank login, no uploads.
 - **Add:** spent, in or invest. It picks the category from your past entries,
   or from about 200 US stores it knows. Any past date works, and an entry can
   repeat weekly, every 2 weeks or monthly.
-- **Insights:** a month or a year on one page: what's left over, where the
-  money went and how that changed, top places, the days you spend most,
-  investing, and a forecast with one tip. Parts with nothing to show stay hidden.
+- **Insights:** first, whether your money lasts until your end date, and how
+  much less a week would do it. Then a month or a year: what's left over, where
+  the money went and how that changed, top places, the days you spend most, and
+  investing. Parts with nothing to show stay hidden.
 - **Settings:** your bank money, and the income that repeats, and one list of
   categories with their budgets. Below that: repeats, things you're saving up for, a check against
   your real bank balance, and backup. The first time you open Nudge, this page
@@ -52,10 +53,11 @@ every version saved it, so an update can't lose any.
   over. It's set aside in the forecast, and new investments pay it off first.
 - **Dates before you started** only count when looking back, because your
   starting balance already includes them.
-- **The forecast** follows your budget. After two weeks of entries it moves
-  halfway towards what you actually spend, and without a budget it uses only
-  that. It includes an average for surprise costs. It's an estimate, not a
-  promise.
+- **"Will my money last?"** uses your average week over the last four, your
+  income and what repeats. Savings, investing and goals to come are taken off
+  too. Rent typed in by hand counts once a month, and not at all if it also
+  repeats. Until there are two weeks of purchases it uses your limits. It's an
+  estimate, not a promise.
 
 `lib/nudge/week.ts` still works out a safe amount for each week, but no
 screen shows it now.

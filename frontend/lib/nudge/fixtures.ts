@@ -1,4 +1,5 @@
 /** Shared by the tests. January 6, 2027 is a Wednesday. */
+import { addDays } from "../runway";
 import { blankState, type Category, type LogItem, type NudgeState } from "./state";
 import { makeBill, makeRepeating } from "./schedule";
 
@@ -27,3 +28,7 @@ export const stateWith = ({ bills = [RENT], ...changes }: Partial<NudgeState> & 
 let count = 0;
 export const bought = (date: string, text: string, amount: number, category = "eat", kind?: LogItem["kind"]): LogItem =>
   ({ id: `l${count++}`, date, text, amount, category, ...(kind ? { kind } : {}) });
+
+/** The same amount every day for four weeks, up to WED. */
+export const spending = (perDay: number, category = "groc", text = "aldi"): LogItem[] =>
+  Array.from({ length: 28 }, (_, i) => bought(addDays(WED, -i), text, perDay, category));
