@@ -37,9 +37,12 @@ export const deletePastMonth = (state: NudgeState, month: string): NudgeState =>
   history: state.history.filter((past) => past.month !== month),
 });
 
-/** Finished months from the last two years that haven't been typed in, newest first. */
+/** Finished months from the last two years, newest first. */
+export const pastMonths = (today: string) => Array.from({ length: MONTHS_TO_PICK }, (_, i) => addMonths(monthOf(today), -1 - i));
+
+/** The ones that haven't been typed in. */
 export function monthsToAdd(state: NudgeState, today: string): string[] {
-  return Array.from({ length: MONTHS_TO_PICK }, (_, i) => addMonths(monthOf(today), -1 - i)).filter((month) => !typedMonth(state, month));
+  return pastMonths(today).filter((month) => !typedMonth(state, month));
 }
 
 // --- One month --------------------------------------------------------------------

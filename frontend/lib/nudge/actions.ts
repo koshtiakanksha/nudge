@@ -2,6 +2,7 @@
 import { affectsPlan, kindIn, withKind } from "./categories";
 import { add } from "./money";
 import { learn, nameToLearn, type Purchase } from "./quick-add";
+import { deletePastMonth, monthOf } from "./history";
 import { catchUp, finished } from "./schedule";
 import { isEveryday, newId, OTHER, type Category, type Goal, type LogItem, type NudgeState, type RepeatingItem } from "./state";
 import { replanWeek } from "./week";
@@ -122,6 +123,12 @@ export function deleteLogItem(state: NudgeState, id: string, today: string): Nud
 
 /** Payments a category made itself belong to it, and planned or extra money has no category. */
 export const canMove = (item: LogItem) => isEveryday(item) || item.kind === "saving";
+
+/** Every entry in a month and any totals typed for it. Entries that changed the balance change it back. */
+export function deleteMonth(state: NudgeState, month: string, today: string): NudgeState {
+  const entries = state.log.filter((l) => monthOf(l.date) === month);
+  return deletePastMonth(entries.reduce((next, l) => deleteLogItem(next, l.id, today), state), month);
+}
 
 /** What's marked on an item because of its date: from before setup, or in a month whose totals were typed in. */
 export function marked(state: NudgeState, item: LogItem): LogItem {

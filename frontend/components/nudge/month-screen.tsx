@@ -1,23 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { cn } from "@/lib/format";
-import { answerGoal } from "@/lib/nudge/actions";
+import { answerGoal, deleteMonth } from "@/lib/nudge/actions";
 import { monthEnd, shortDay } from "@/lib/nudge/dates";
 import { FIRST_DAY } from "@/lib/nudge/entry";
-import { addMonths, deletePastMonth, monthName, monthOf, monthSpending, monthView, type MonthSpending } from "@/lib/nudge/history";
+import { addMonths, monthName, monthOf, monthSpending, type MonthSpending } from "@/lib/nudge/history";
 import { investing } from "@/lib/nudge/invest";
 import { exactMoney } from "@/lib/nudge/money";
 import { entriesByDay, entryText, keptShare, recapDue, shortMonth, streak } from "@/lib/nudge/month-view";
 import { awaitingAnswer } from "@/lib/nudge/schedule";
-import { backupDue, type NudgeState } from "@/lib/nudge/state";
+import { backupDue, OTHER, type NudgeState } from "@/lib/nudge/state";
 import type { Draft } from "./add-screen";
 import { CountUp } from "./count-up";
 import { EditEntry } from "./edit-entry";
 import { Recap } from "./recap";
 import { ExportButton } from "./backup";
 import { TypedMonthForm } from "./typed-month";
-import { Button, Card, Heading, Meter, TextButton } from "./ui";
+import { Button, Card, Heading, Meter, Segments, TextButton, TYPES } from "./ui";
 import type { Say, Update } from "./use-nudge";
 
 export interface ScreenProps {
@@ -29,8 +29,15 @@ export interface ScreenProps {
   setMonth: (month: string) => void;
 }
 
-export function MonthScreen(props: ScreenProps & { onAdd: (start: Draft) => void }) {
-  const { state, today, update, month, setMonth, onAdd } = props;
+/** A past month can be filled in entry by entry, or as one total for each category. */
+export type MonthTab = "entries" | "totals";
+const TABS: { id: MonthTab; name: string }[] = [
+  { id: "entries", name: "Entries" },
+  { id: "totals", name: "Month totals" },
+];
+
+export function MonthScreen(props: ScreenProps & { onAdd: (start: Draft) => void; tab: MonthTab; setTab: (tab: MonthTab) => void }) {
+  const { state, today, update, say, month, onAdd, tab } = props;
   const now = monthOf(today);
   const current = month === now;
   const view = monthSpending(state, month);
@@ -39,31 +46,38 @@ export function MonthScreen(props: ScreenProps & { onAdd: (start: Draft) => void
   const due = recapDue(state, today);
   /** A past month's recap, opened by hand. */
   const [recapOf, setRecapOf] = useState<string | null>(null);
-  const [typing, setTyping] = useState(false);
   const shownRecap = recapOf === month ? month : current ? due : null;
 
-  const type = () => {
-    setTyping(true);
-    window.scrollTo(0, 0);
+  const unsaved = useRef(false);
+  const leave = (then: () => void) => {
+    if (unsaved.current && !window.confirm("Leave without saving these totals?")) return;
+    unsaved.current = false;
+    then();
   };
-  useEffect(() => setTyping(false), [month]); // such as from This month in the bar
+  const setMonth = (next: string) => leave(() => props.setMonth(next));
+  const setTab = (next: MonthTab) => leave(() => props.setTab(next));
 
-  if (typing) {
+  const top = (
+    <>
+      <MonthArrows label={monthName(month)} back={month > monthOf(FIRST_DAY)} next={month < now} move={(by) => setMonth(addMonths(month, by))} />
+      {!current && (
+        <div className="-mt-3 mb-8">
+          <Segments label="How to fill in this month" options={TABS} value={tab} onChange={setTab} />
+        </div>
+      )}
+    </>
+  );
+  if (!current && tab === "totals") {
     return (
-      <TypedMonthForm
-        {...props}
-        first={month}
-        onClose={(saved) => {
-          setTyping(false);
-          if (saved) setMonth(saved);
-          window.scrollTo(0, 0);
-        }}
-      />
+      <>
+        {top}
+        <TypedMonthForm key={month} {...props} setMonth={setMonth} onDirty={(dirty) => void (unsaved.current = dirty)} />
+      </>
     );
   }
   return (
     <>
-      <MonthArrows label={monthName(month)} back={month > monthOf(FIRST_DAY)} next={month < now} move={(by) => setMonth(addMonths(month, by))} />
+      {top}
       {shownRecap && (
         <Recap
           key={`recap ${shownRecap}`}
@@ -77,12 +91,18 @@ export function MonthScreen(props: ScreenProps & { onAdd: (start: Draft) => void
       )}
 
       <Kept view={view} current={current} />
-      {!current && !view.source && (
-        <div className="mt-6 flex flex-col items-center gap-1">
-          <Button primary onClick={() => onAdd({ date: monthEnd(`${month}-01`) })}>
+      {!current && (
+        <div className="mt-6 text-center">
+          <Button primary={!view.source} onClick={() => onAdd({ date: monthEnd(`${month}-01`) })}>
             Add to {shortMonth(month)}
           </Button>
-          <TextButton onClick={type}>Add a whole month</TextButton>
+          {!view.source && (
+            <p>
+              <TextButton className="mt-1" onClick={() => setTab("totals")}>
+                Add a whole month
+              </TextButton>
+            </p>
+          )}
         </div>
       )}
       <dl className="mt-10 divide-y divide-line border-y border-line">
@@ -118,7 +138,7 @@ export function MonthScreen(props: ScreenProps & { onAdd: (start: Draft) => void
         </Card>
       )}
 
-      {view.source === "typed" && <TypedTotals {...props} onEdit={type} />}
+      {view.source === "typed" && <TypedTotals {...props} onEdit={() => setTab("totals")} />}
       <Entries key={`entries ${month}`} {...props} />
 
       <div className="mt-8 flex flex-wrap items-center justify-between gap-x-4 text-sm text-slate">
@@ -135,6 +155,18 @@ export function MonthScreen(props: ScreenProps & { onAdd: (start: Draft) => void
             }}
           >
             See {shortMonth(month)}&apos;s recap
+          </TextButton>
+        )}
+        {!current && view.source && (
+          <TextButton
+            className="!text-clay"
+            onClick={() => {
+              if (!window.confirm(`Delete everything in ${monthName(month)}?`)) return;
+              update((s, day) => deleteMonth(s, month, day));
+              say(`Deleted everything in ${monthName(month)}.`, true);
+            }}
+          >
+            Delete everything in {shortMonth(month)}
           </TextButton>
         )}
       </div>
@@ -265,6 +297,7 @@ function Entries({ state, today, update, say, month }: ScreenProps) {
                       {note && <span className={cn("block text-sm", item.unsorted ? "font-medium text-moss" : "text-slate")}>{note}</span>}
                     </span>
                     <span className={cn("shrink-0 tabular-nums", item.amount < 0 && "text-moss")}>{item.amount < 0 ? `+${exactMoney(-item.amount)}` : exactMoney(item.amount)}</span>
+                    <span className="w-10 shrink-0 text-right text-sm font-medium text-moss">{open ? "Close" : "Edit"}</span>
                   </button>
                   {open && <EditEntry item={item} state={state} today={today} update={update} say={say} close={() => setEditing(null)} />}
                 </li>
@@ -278,36 +311,29 @@ function Entries({ state, today, update, say, month }: ScreenProps) {
 }
 
 /** A month from before Nudge that was typed in as totals. */
-function TypedTotals({ state, month, update, say, onEdit }: ScreenProps & { onEdit: () => void }) {
-  const view = monthView(state, month);
+function TypedTotals({ state, month, onEdit }: ScreenProps & { onEdit: () => void }) {
+  const typed = state.history.find((past) => past.month === month);
+  // Entries added since count on top, and are in the list below.
   const rows = [
-    ...view.income.map((r) => ({ id: `in-${r.id}`, name: r.name, text: `+${exactMoney(r.amount)}` })),
-    ...[...view.spending, ...view.investing, ...view.saving].filter((r) => r.used !== 0).map((r) => ({ id: r.category.id, name: r.category.name, text: exactMoney(r.used) })),
-  ];
+    ...[...state.incomes, { id: OTHER, name: "Other income" }].map(({ id, name }) => ({ id: `in-${id}`, name, amount: typed?.income?.[id], sign: "+" })),
+    ...TYPES.flatMap(({ type }) => state.categories.filter((c) => c.type === type)).map(({ id, name }) => ({ id, name, amount: typed?.totals[id], sign: "" })),
+  ].flatMap(({ id, name, amount, sign }) => (amount ? [{ id, name, text: `${sign}${exactMoney(amount)}` }] : []));
   const covered = state.log.some((l) => monthOf(l.date) === month && !l.onTop && !l.historyOnly);
   return (
     <section aria-label="Totals you typed">
       <Heading>Totals you typed</Heading>
       <ul className="divide-y divide-line border-y border-line">
         {rows.map(({ id, name, text }) => (
-          <li key={id} className="flex justify-between gap-4 py-3">
-            <span className="min-w-0 break-words">{name}</span>
-            <span className="shrink-0 tabular-nums">{text}</span>
+          <li key={id}>
+            <button type="button" onClick={onEdit} className="flex min-h-12 w-full items-center gap-4 py-2 text-left">
+              <span className="min-w-0 flex-1 break-words">{name}</span>
+              <span className="shrink-0 tabular-nums">{text}</span>
+              <span className="w-10 shrink-0 text-right text-sm font-medium text-moss">Edit</span>
+            </button>
           </li>
         ))}
       </ul>
       {covered && <p className="mt-2 text-sm text-slate">These stand for the whole month, so older entries below aren&apos;t added on top.</p>}
-      <div className="flex gap-5">
-        <TextButton onClick={onEdit}>Edit totals</TextButton>
-        <TextButton
-          onClick={() => {
-            update((s) => deletePastMonth(s, month));
-            say(`Deleted the totals for ${monthName(month)}.`, true);
-          }}
-        >
-          Delete totals
-        </TextButton>
-      </div>
     </section>
   );
 }

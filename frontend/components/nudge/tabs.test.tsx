@@ -28,7 +28,7 @@ const now = (changes: Parameters<typeof stateWith>[0] = {}) => {
   return state;
 };
 const pay = (amount: number, date = WED) => ({ ...bought(date, "Pay", -amount, "other", "income"), source: "pay" });
-const monthHtml = (changes: Partial<NudgeState> = {}, month = "2027-01") => renderToStaticMarkup(<MonthScreen {...props} state={now(changes)} month={month} setMonth={nothing} onAdd={nothing} />);
+const monthHtml = (changes: Partial<NudgeState> = {}, month = "2027-01") => renderToStaticMarkup(<MonthScreen {...props} state={now(changes)} month={month} setMonth={nothing} onAdd={nothing} tab="entries" setTab={nothing} />);
 const month = (changes: Partial<NudgeState> = {}, name?: string) => textOf(monthHtml(changes, name));
 const settings = (changes: Parameters<typeof stateWith>[0] = {}) => renderToStaticMarkup(<SettingsScreen {...props} state={now(changes)} canSave replace={nothing} onMonth={nothing} />);
 const add = (draft: Draft | null = null, changes: Partial<NudgeState> = {}) => renderToStaticMarkup(<AddScreen {...props} state={now(changes)} draft={draft} onSaved={nothing} />);
@@ -55,15 +55,15 @@ describe("This month", () => {
   });
   it("lists every entry by day, each one a button that opens it", () => {
     const html = monthHtml({ log: [bought("2027-01-05", "coffee", 5), bought(WED, "Rent", 500, "home", "bill")] });
-    expect(textOf(html)).toContain("Today Rent Housing · Added by itself $500 Yesterday Coffee Eating out $5 1 day logged in a row");
+    expect(textOf(html)).toContain("Today Rent Housing · Added by itself $500 Edit Yesterday Coffee Eating out $5 Edit 1 day logged in a row");
     expect(html.match(/aria-expanded="false"/g)).toHaveLength(2);
   });
   it("keeps typed months, with a way to change or delete them", () => {
     const history = [{ month: "2026-11", totals: { groc: 300 }, income: { pay: 800 } }];
     const text = month({ history }, "2026-11");
-    expect(text).toContain("62% of income kept $500 kept");
-    expect(text).toContain("Totals you typed Pay +$800 Groceries $300 Edit totals Delete totals See November's recap");
-    const form = renderToStaticMarkup(<TypedMonthForm {...props} state={now({ history })} first="2026-11" onClose={nothing} />);
+    expect(text).toContain("62% of income kept $500 kept Add to November");
+    expect(text).toContain("Totals you typed Pay +$800 Edit Groceries $300 Edit See November's recap Delete everything in November");
+    const form = renderToStaticMarkup(<TypedMonthForm {...props} state={now({ history })} month="2026-11" setMonth={nothing} onDirty={nothing} />);
     expect(form).toContain('value="300"');
     expect(form).toContain('value="800"');
   });
@@ -74,7 +74,7 @@ describe("This month", () => {
   });
   it("shows the recap on the 1st", () => {
     const state = now({ log: [bought("2026-12-30", "older", 4)] });
-    const on = (today: string) => textOf(renderToStaticMarkup(<MonthScreen {...props} today={today} state={state} month={today.slice(0, 7)} setMonth={nothing} onAdd={nothing} />));
+    const on = (today: string) => textOf(renderToStaticMarkup(<MonthScreen {...props} today={today} state={state} month={today.slice(0, 7)} setMonth={nothing} onAdd={nothing} tab="entries" setTab={nothing} />));
     expect(on("2027-01-01")).toContain("In December you spent $4");
     expect(on("2027-01-01")).toContain("Close recap");
     expect(on("2027-01-09")).not.toContain("Close recap");
@@ -84,16 +84,16 @@ describe("This month", () => {
 
 describe("older months", () => {
   const back = (html: string) => html.match(/<button[^>]*aria-label="Earlier"[^>]*>/)![0];
-  const form = (changes: Partial<NudgeState>, first: string) => renderToStaticMarkup(<TypedMonthForm {...props} state={now(changes)} first={first} onClose={nothing} />);
+  const form = (changes: Partial<NudgeState>, first: string) => renderToStaticMarkup(<TypedMonthForm {...props} state={now(changes)} month={first} setMonth={nothing} onDirty={nothing} />);
   it("can be reached when they're empty, back to 2000", () => {
     expect(back(monthHtml())).not.toContain('disabled=""');
     expect(back(monthHtml({}, "2019-05"))).not.toContain('disabled=""');
     expect(back(monthHtml({}, "2000-01"))).toContain('disabled=""');
   });
-  it("offer to add an entry or a whole month, only while they're empty", () => {
+  it("offer to add an entry, and a whole month while they're empty", () => {
     expect(month({}, "2026-11")).toContain("Nothing here yet. Add to November Add a whole month");
     expect(month()).not.toContain("Add a whole month");
-    expect(month({ log: [bought("2026-11-05", "tacos", 9)] }, "2026-11")).not.toContain("Add to November");
+    expect(month({ log: [bought("2026-11-05", "tacos", 9)] }, "2026-11")).not.toContain("Add a whole month");
   });
   it("start Add on a day in that month", () => {
     expect(add({ date: "2026-11-30" })).toContain('value="2026-11-30"');
@@ -101,7 +101,7 @@ describe("older months", () => {
   });
   it("can be typed as one total each, for income, spending and invested", () => {
     const html = form({}, "2026-11");
-    expect(textOf(html)).toMatch(/Add a past month .* In Pay Other income Spending Housing Groceries .* Invested Index fund Save Cancel/);
+    expect(textOf(html)).toMatch(/Month .* In Pay Other income Spending Housing Groceries .* Invested Index fund Save $/);
     expect(html).toContain('<option value="2026-11" selected="">November 2026</option>');
     expect(form({}, "2019-05")).toContain('<option value="2019-05" selected="">May 2019</option>');
     expect(textOf(form({ bills: [] } as Partial<NudgeState>, "2026-11"))).toContain("Invested Investments"); // even without a category for it
@@ -109,7 +109,23 @@ describe("older months", () => {
   it("start from entries that are already there", () => {
     const html = form({ log: [bought("2026-11-05", "tacos", 9)] }, "2026-11");
     expect(html).toContain('value="9"');
-    expect(textOf(html)).toContain("This month already has entries");
+    expect(textOf(html)).toContain("This starts from the entries you have.");
+  });
+  it("have tabs for entries and totals, which this month doesn't", () => {
+    expect(month({}, "2026-11")).toContain("November 2026 › Entries Month totals");
+    expect(month()).not.toContain("Month totals");
+    const totals = renderToStaticMarkup(<MonthScreen {...props} state={now()} month="2026-11" setMonth={nothing} onAdd={nothing} tab="totals" setTab={nothing} />);
+    expect(textOf(totals)).toContain("Your balance stays the same. In Pay");
+  });
+  it("show an entry added later once, not among the typed totals", () => {
+    const history = [{ month: "2025-12", totals: { groc: 50 } }];
+    const text = month({ history, log: [{ ...bought("2025-12-31", "gift", 25, "other"), historyOnly: true, onTop: true }] }, "2025-12");
+    expect(text).toContain("Spent $75");
+    expect(text).toContain("Totals you typed Groceries $50 Edit Wednesday, Dec 31 Gift Other $25 Edit");
+  });
+  it("can be deleted where they're edited", () => {
+    expect(textOf(form({ history: [{ month: "2026-11", totals: { groc: 5 } }] }, "2026-11"))).toContain("Save Delete totals");
+    expect(textOf(form({}, "2026-11"))).not.toContain("Delete");
   });
   it("are listed in Settings, to edit or add", () => {
     const text = textOf(settings({ history: [{ month: "2026-10", totals: { groc: 5 } }, { month: "2026-11", totals: { groc: 5 } }] }));
@@ -175,6 +191,9 @@ it("lets every part of an entry be changed, or the entry deleted", () => {
   for (const value of ["cofee", "5.5", WED]) expect(edit()).toContain(`value="${value}"`);
   expect(edit()).toMatch(/aria-pressed="true"[^>]*>Eating out</);
   expect(textOf(edit())).toContain("Save Cancel Delete");
+  const rent = renderToStaticMarkup(<EditEntry {...props} item={bought(WED, "Rent", 500, "home", "bill")} state={now()} close={nothing} />);
+  expect(textOf(rent)).toContain("To stop it, go to Settings, then Repeats.");
+  expect(textOf(edit())).not.toContain("repeats");
   expect(edit({ kind: "planned" })).not.toContain('aria-label="Category"');
 });
 
