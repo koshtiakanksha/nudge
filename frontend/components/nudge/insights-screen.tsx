@@ -2,15 +2,12 @@
 
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/format";
-import { addDays } from "@/lib/runway";
 import { dismissMonthly, saveCategory } from "@/lib/nudge/actions";
-import { bigDay, cards, compare, heat, isYear, outlook, slices, topPlaces, totalsOf, yearInvesting, type Comparison, type Slice } from "@/lib/nudge/dashboard";
-import { shortDay } from "@/lib/nudge/dates";
-import type { Forecast } from "@/lib/nudge/forecast";
+import { bigDay, cards, compare, heat, isYear, slices, topPlaces, totalsOf, yearInvesting, type Comparison, type Slice } from "@/lib/nudge/dashboard";
 import { addMonths, firstMonth, monthName, monthOf, monthSpending } from "@/lib/nudge/history";
 import { exactMoney, money } from "@/lib/nudge/money";
 import { notes, shortMonth, yearBars, yearNotes } from "@/lib/nudge/month-view";
-import { chart, dayText } from "@/lib/nudge/plan-view";
+import { Lasting } from "./lasting";
 import { MonthArrows, type ScreenProps } from "./month-screen";
 import { Button, Card, Heading, Meter, Segments, TextButton } from "./ui";
 
@@ -39,7 +36,8 @@ export function InsightsScreen({ month, setMonth, onEntries, startIn = "month", 
   };
   return (
     <>
-      <div className="mt-4">
+      <Lasting state={state} today={today} />
+      <div className="mt-8">
         <Segments label="Show a month or a year" options={VIEWS} value={view} onChange={setView} />
       </div>
       <MonthArrows label={view === "year" ? year : monthName(month)} back={view === "year" ? year > first.slice(0, 4) : month > first} next={view === "year" ? year < now.slice(0, 4) : month < now} move={move} />
@@ -59,7 +57,6 @@ export function InsightsScreen({ month, setMonth, onEntries, startIn = "month", 
       <TopPlaces {...parts} />
       <WhenYouSpend key={`days ${period}`} {...parts} />
       <Investing {...parts} />
-      <Outlook {...parts} />
       <Notes {...parts} />
     </>
   );
@@ -305,7 +302,7 @@ function WhenYouSpend({ state, today, period }: PartProps) {
   );
 }
 
-// --- Investing and forecast --------------------------------------------------------------------
+// --- Investing and notes --------------------------------------------------------------------
 
 function Investing({ state, today, period }: PartProps) {
   const year = period.slice(0, 4);
@@ -325,66 +322,6 @@ function Investing({ state, today, period }: PartProps) {
       {goal > 0 && <Meter used={invested} of={goal} />}
       {notes && <p className="mt-2 text-sm text-slate">{notes}</p>}
     </>
-  );
-}
-
-function Outlook({ state, today }: PartProps) {
-  const found = useMemo(() => outlook(state, today), [state, today]);
-  if (!found) return null;
-  return (
-    <Card className="mt-10">
-      <h2 className="text-sm font-medium text-slate">Forecast</h2>
-      {found.forecast === null ? (
-        <p className="mt-2">{found.text}</p>
-      ) : (
-        <>
-          <p className="mt-2">
-            {found.label} <span className="block font-display text-3xl">{found.value}</span>
-          </p>
-          <ForecastLine found={found.forecast} today={today} />
-          {found.tip && <p className="mt-4 border-t border-line pt-4">{found.tip}</p>}
-        </>
-      )}
-    </Card>
-  );
-}
-
-/** The expected balance, with the likely range behind it. The slider over it reads out any day. */
-function ForecastLine({ found, today }: { found: Forecast; today: string }) {
-  const [day, setDay] = useState<number | null>(null);
-  const { line, band, x, y, ticks } = useMemo(() => chart(found, today), [found, today]);
-  const last = found.line.length - 1;
-  const at = day ?? last;
-  const labels = [ticks[0], 0, ticks[ticks.length - 1]].filter((tick, i, all) => all.indexOf(tick) === i);
-  return (
-    <figure className="mt-4">
-      <div className="flex">
-        <div aria-hidden className="relative h-24 w-14 shrink-0 text-xs text-slate">
-          {labels.map((tick) => (
-            <span key={tick} className="absolute left-0 -translate-y-1/2 tabular-nums" style={{ top: `${y(tick)}%` }}>
-              {money(tick)}
-            </span>
-          ))}
-        </div>
-        <div className="relative h-24 min-w-0 flex-1 rounded-sm focus-within:outline focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-moss">
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden className="absolute inset-0 h-full w-full overflow-visible">
-            {labels.map((tick) => (
-              <line key={tick} x1="0" x2="100" y1={y(tick)} y2={y(tick)} vectorEffect="non-scaling-stroke" style={{ stroke: "rgb(var(--line))" }} />
-            ))}
-            <polygon points={band} style={{ fill: "rgb(var(--moss) / .12)" }} />
-            <polyline points={line} fill="none" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" style={{ stroke: "rgb(var(--moss))" }} />
-          </svg>
-          {day !== null && <span aria-hidden className="absolute inset-y-0 w-px bg-slate/50" style={{ left: `${x(at)}%` }} />}
-          <span aria-hidden className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-moss ring-2 ring-card" style={{ left: `${x(at)}%`, top: `${y(found.line[at])}%` }} />
-          <input type="range" aria-label="Pick a day" min={0} max={last} value={at} aria-valuetext={dayText(found, today, at)} onChange={(e) => setDay(Number(e.target.value))} className="absolute inset-0 h-full w-full cursor-pointer touch-pan-y opacity-0" />
-        </div>
-      </div>
-      <div aria-hidden className="ml-14 mt-1.5 flex justify-between text-xs text-slate">
-        <span>Today</span>
-        <span>{shortDay(addDays(today, last))}</span>
-      </div>
-      <figcaption className="mt-2 text-sm text-slate">{day === null ? "The light area is the likely range. Slide along the line to see a day." : dayText(found, today, day)}</figcaption>
-    </figure>
   );
 }
 

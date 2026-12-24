@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { bought, stateWith, WED } from "@/lib/nudge/fixtures";
+import { bought, stateWith, WED, spending } from "@/lib/nudge/fixtures";
 import { blankState, type NudgeState } from "@/lib/nudge/state";
 import { makeBill } from "@/lib/nudge/schedule";
 import { AddScreen, type Draft } from "./add-screen";
@@ -10,6 +10,7 @@ import { Arrived } from "./address";
 import { EditEntry } from "./edit-entry";
 import { GoalForm } from "./goals";
 import { InsightsScreen } from "./insights-screen";
+import { Lasting } from "./lasting";
 import { MonthScreen } from "./month-screen";
 import { Recap } from "./recap";
 import { RepeatForm } from "./repeats";
@@ -166,7 +167,7 @@ describe("Insights", () => {
     renderToStaticMarkup(<InsightsScreen {...props} state={now({ log, budget: 900, ...changes })} month={month} setMonth={nothing} onEntries={nothing} startIn={startIn} />);
   it("goes from the cards to the notes, in order", () => {
     const text = textOf(show("month"));
-    const order = ["Month Year ‹ January 2027 ›", "Left over $920", "Spent $80", "Where it went", "Top places", "When you spend", "Forecast By May 15, at this pace: $", "Worth knowing"];
+    const order = ["Will my money last? Money left: $3,000 in your bank today You'll make it to May 15 with $", "Month Year ‹ January 2027 ›", "Left over $920", "Spent $80", "Where it went", "Top places", "When you spend", "Worth knowing"];
     const found = order.map((words) => text.indexOf(words));
     expect(found).not.toContain(-1);
     expect(found).toEqual([...found].sort((x, y) => x - y));
@@ -198,13 +199,32 @@ describe("Insights", () => {
   });
   it("leaves out every part that has nothing to show", () => {
     const text = textOf(show("month", {}, "2026-11"));
-    expect(text).toContain("Nothing added for November 2026. Forecast By May 15");
+    expect(text).toMatch(/^ Will my money last\? .* Nothing added for November 2026\. $/);
     expect(text).not.toMatch(/Where it went|Top places|When you spend|Investing|Worth knowing|yet/);
     const typed = textOf(show("month", { history: [{ month: "2026-11", totals: { groc: 300 }, income: { pay: 800 } }] }, "2026-11"));
     expect(typed).toContain("Left over $500");
     expect(typed).not.toMatch(/Top places|When you spend|Investing/);
-    expect(textOf(show("month", { log: [bought(WED, "tacos", 9)], budget: null }))).not.toMatch(/Forecast|Investing|pattern|stands out|yet/);
+    expect(textOf(show("month", { log: [bought(WED, "tacos", 9)], budget: null }))).not.toMatch(/Investing|pattern|stands out|yet/);
     expect(textOf(show("month", { investGoals: [{ from: "2027-01", amount: 100 }] }))).toContain("Investing In 2027 $0 of $1,200");
+  });
+  it("answers first whether money lasts, with both paces when it doesn't", () => {
+    const show = (changes: Partial<NudgeState>) => renderToStaticMarkup(<Lasting state={stateWith({ bills: [], incomes: [], budget: null, investGoals: [], end: "2027-03-16", balance: 700, log: spending(20), ...changes })} today={WED} />);
+    const short = show({ cardOwed: 40 });
+    expect(textOf(short)).toMatch(/^ Will my money last\? Money left: \$740 in your bank today At this pace, you run short on Feb 10 /);
+    expect(textOf(short)).toContain("To make it to Mar 16: spend $70 less a week $140 a week now → $70 a week");
+    expect(textOf(short)).toContain("Uses your average of $140 a week, plus your income and repeats. Also taken off: the $40 you owe on your card.");
+    expect(short).toMatch(/text-amber">At this pace/);
+    expect(short.match(/<polyline/g)).toHaveLength(2);
+    expect(short).toContain("stroke-dasharray");
+    expect(short).toContain("rounded-full bg-amber"); // the dot at $0
+    const fine = show({ balance: 2000 });
+    expect(fine).toMatch(/text-moss">You&#x27;ll make it to Mar 16 with \$600 left</);
+    expect(fine.match(/<polyline/g)).toHaveLength(1);
+    expect(fine).not.toMatch(/less a week|bg-amber|--amber/);
+    expect(textOf(show({ balance: -100 }))).toContain("Spending less isn't enough to make it to Mar 16. Even at $0 a week you'd be $100 short");
+    expect(textOf(show({ log: [], categories: [] }))).toContain("Once you have two weeks of purchases, or a spending limit, this says whether it lasts until Mar 16.");
+    expect(textOf(show({ end: "2027-01-01" }))).toContain("Your end date, Jan 1, has passed.");
+    for (const html of [short, fine]) expect(textOf(html)).not.toMatch(/%/);
   });
   it("has no percentages anywhere", () => {
     for (const html of [show("month"), show("year"), monthHtml({ log })]) expect(textOf(html)).not.toMatch(/%|savings rate/i);

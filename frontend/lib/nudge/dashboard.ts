@@ -1,16 +1,15 @@
 /** The numbers on Insights, for one month or a whole year. A period is "YYYY-MM" or "YYYY". */
 import { addDays } from "../runway";
-import { activeCategories, isAutomatic, isBudget, perWeek } from "./categories";
+import { activeCategories, isAutomatic } from "./categories";
 import { dayName, daysBetween, earlier, monthEnd, shortDay, weekday } from "./dates";
-import { actualPerWeek, AVERAGE_SURPRISE, forecast, paceKnown, runwayAt, type Forecast } from "./forecast";
 import { addMonths, monthOf, monthSpending, type MonthSpending } from "./history";
 import { goalFor, investing } from "./invest";
 import { add, money } from "./money";
 import { capital, GOALS, partsOf, shortMonth, type Part } from "./month-view";
 import { UNNAMED } from "./quick-add";
-import { planEnd } from "./schedule";
-import { OTHER, type LogItem, type NudgeState } from "./state";
-import { BUILT_IN, categoryOfKind, squash } from "./stores";
+import { rentTest } from "./rent";
+import type { LogItem, NudgeState } from "./state";
+import { BUILT_IN, squash } from "./stores";
 
 export const isYear = (period: string) => period.length === 4;
 const monthsIn = (period: string) => (isYear(period) ? Array.from({ length: 12 }, (_, i) => addMonths(`${period}-01`, i)) : [period]);
@@ -142,14 +141,11 @@ export function slices(state: NudgeState, period: string, comparison: Comparison
 
 // --- Places and days --------------------------------------------------------------------
 
-const RENT = /\b(rent|mortgage)$/i;
-const HOUSING = /\b(rent|mortgage|housing)\b/i;
-
 /** Rent and repeating payments aren't somewhere you went, or a day you chose. That's also true when one was added by hand. */
 function purchases(state: NudgeState, period: string): LogItem[] {
   const repeats = new Set(activeCategories(state).filter((c) => isAutomatic(c) && c.per !== "once").map((c) => squash(c.name)));
-  const housing = new Set(state.categories.filter((c) => c.type === "spending" && HOUSING.test(c.name)).map((c) => c.id));
-  return state.log.filter((l) => l.kind === undefined && l.date.startsWith(period) && !housing.has(l.category) && !RENT.test(l.text.trim()) && !repeats.has(squash(l.text)));
+  const isRent = rentTest(state);
+  return state.log.filter((l) => l.kind === undefined && l.date.startsWith(period) && !isRent(l) && !repeats.has(squash(l.text)));
 }
 
 export interface Place {
@@ -274,40 +270,4 @@ export function yearInvesting(state: NudgeState, year: string, today: string): Y
     waiting: today.startsWith(year) ? investing(state, monthOf(today)).waiting : null,
     since: start > 0 ? shortMonth(addMonths(`${year}-01`, start)) : null,
   };
-}
-
-// --- Forecast --------------------------------------------------------------------------------
-
-export type Outlook = { forecast: null; text: string } | { forecast: Forecast; label: string; value: string; tip: string | null };
-
-/** Null until there's a pace to go by. */
-export function outlook(state: NudgeState, today: string): Outlook | null {
-  if (state.end < today) return { forecast: null, text: `Your plan ended on ${shortDay(state.end)}. Pick a new date in Settings.` };
-  if (!paceKnown(state, today)) return null;
-  const found = forecast(state, today)!;
-  const { runOutDate, endingBalance } = found.runway;
-  const tip = tipFor(state, today, found);
-  return runOutDate
-    ? { forecast: found, label: "At this pace, money runs out around", value: shortDay(runOutDate), tip }
-    : { forecast: found, label: `By ${shortDay(planEnd(state, today))}, at this pace:`, value: money(Math.floor(endingBalance)), tip };
-}
-
-/** Needs come first, so a tip never says to cut these. */
-const NEEDS = ["groceries", "gas", "health"] as const;
-
-/** About a quarter less of the biggest thing that isn't a need, and where that leads. */
-function tipFor(state: NudgeState, today: string, { usualPerWeek, runway }: Forecast): string | null {
-  if (daysBetween(today, state.end) < 14) return null;
-  const needs = NEEDS.map((kind) => categoryOfKind(state, kind));
-  const weekly = (id: string) => actualPerWeek(state, today, (l: LogItem) => l.category === id);
-  const [top] = state.categories
-    .filter((c) => isBudget(c) && c.id !== OTHER && !needs.includes(c.id))
-    .map((c) => ({ name: c.name, perWeek: weekly(c.id) ?? perWeek(c) }))
-    .sort((a, b) => b.perWeek - a.perWeek);
-  if (!top || top.perWeek < 10) return null;
-  const cut = Math.max(5, Math.round(top.perWeek / 4 / 5) * 5);
-  const after = runwayAt(state, today, Math.max(0, usualPerWeek + AVERAGE_SURPRISE - cut));
-  if (after.runOutDate && after.runOutDate === runway.runOutDate) return null;
-  const name = top.name.slice(1) === top.name.slice(1).toLowerCase() ? top.name.toLowerCase() : top.name;
-  return `Cut ${name} by ${money(cut)}/week → ${after.runOutDate ? `lasts until ${shortDay(after.runOutDate)}` : money(Math.floor(after.endingBalance))}`;
 }

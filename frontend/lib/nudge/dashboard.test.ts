@@ -1,6 +1,6 @@
 /** The Insights dashboard. January 6, 2027 is a Wednesday. */
 import { describe, expect, it } from "vitest";
-import { bigDay, cards, compare, heat, outlook, slices, topPlaces, totalsOf, yearInvesting } from "./dashboard";
+import { bigDay, cards, compare, heat, slices, topPlaces, totalsOf, yearInvesting } from "./dashboard";
 import { bought, stateWith, WED } from "./fixtures";
 import { yearNotes } from "./month-view";
 import { makeBill } from "./schedule";
@@ -144,31 +144,6 @@ describe("investing in a year", () => {
     expect(yearInvesting(s, "2027", WED)).toEqual({ invested: 30, goal: 1100, waiting: 20, since: null });
     expect(yearInvesting(s, "2026", WED)).toEqual({ invested: 0, goal: 50, waiting: null, since: "December" });
     expect(yearInvesting(state(), "2027", WED)).toMatchObject({ goal: 0, waiting: 0 });
-  });
-});
-
-describe("the forecast's tip", () => {
-  const tip = (s: NudgeState) => {
-    const found = outlook(s, WED);
-    return found?.forecast ? found.tip : null;
-  };
-  const amount = (text: string) => Number(text.split("$").at(-1)!.replace(",", ""));
-  const log = Array.from({ length: 28 }, (_, i) => new Date(Date.UTC(2027, 0, 6 - i)).toISOString().slice(0, 10)).flatMap((d) => [bought(d, "tacos", 12), bought(d, "walmart", 30, "groc")]);
-  it("cuts about a quarter of the biggest thing that isn't a need, and adds up", () => {
-    const s = state({ log, balance: 9000 });
-    expect(tip(s)).toMatch(/^Cut eating out by \$20\/week → \$[\d,]+$/);
-    const found = outlook(s, WED);
-    // 130 days to May 15, today included, at $20 a week.
-    expect(amount(tip(s)!) - amount(found?.forecast ? found.value : "")).toBeGreaterThanOrEqual(370);
-    expect(amount(tip(s)!) - amount(found?.forecast ? found.value : "")).toBeLessThanOrEqual(373);
-  });
-  it("says how much longer money lasts when it still runs out", () => {
-    expect(tip(state({ log, balance: 1500, incomes: [] }))).toMatch(/^Cut eating out by \$20\/week → lasts until \w+ \d+$/);
-  });
-  it("starts from the limits before there's history, and leaves out tiny ones", () => {
-    expect(tip(stateWith({ budget: null, investGoals: [] }))).toMatch(/^Cut eating out by \$10\/week/);
-    expect(tip(state({ log, end: "2027-01-12" }))).toBeNull();
-    expect(tip(state({ categories: [makeBill("r", "Rent", 500, "month", "2027-02-01"), ...stateWith({ bills: [] }).categories.map((c) => ({ ...c, amount: c.id === "groc" ? 90 : 0 }))] }))).toBeNull();
   });
 });
 
