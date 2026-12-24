@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bought, stateWith, WED } from "./fixtures";
-import { awaitingAnswer, catchUp, makeBill, makeRepeating, nextAfter, upcoming } from "./schedule";
+import { awaitingAnswer, catchUp, changeRepeating, makeBill, makeRepeating, nextAfter, paydayProblem, upcoming } from "./schedule";
 
 describe("catchUp", () => {
   it("fills in what happened while the app was closed", () => {
@@ -75,5 +75,19 @@ describe("upcoming", () => {
       const state = stateWith({ incomes: [], bills: [makeBill("inv", "Investing", 100, "month", "2027-01-10", "saving")], end: "2027-01-31" });
       expect(list(state)).toEqual([["2027-01-10", -100, "saving"]]);
     });
+  });
+});
+
+describe("changing income in place", () => {
+  const job = { ...makeRepeating("j", "Job", 400, "monthly", "2027-01-31"), next: "2027-02-28" };
+  it("keeps the 31st unless the date or how often changes", () => {
+    expect(changeRepeating(job, { amount: 450 })).toEqual({ ...job, amount: 450 });
+    expect(changeRepeating(job, { next: "2027-02-15" })).toMatchObject({ next: "2027-02-15", dayOfMonth: 15 });
+    expect(changeRepeating(job, { frequency: "weekly" })).toEqual({ id: "j", name: "Job", amount: 400, frequency: "weekly", next: "2027-02-28" });
+  });
+  it("needs a payday after today, so nothing half-typed is added", () => {
+    expect(["", "2027-01-06", "2027-01-05"].map((d) => paydayProblem(d, "2027-01-06"))).toEqual(Array(3).fill("Pick a date after today."));
+    expect(paydayProblem("2027-01-07", "2027-01-06")).toBeNull();
+    expect(paydayProblem("2031-01-07", "2027-01-06")).toMatch(/two years/);
   });
 });

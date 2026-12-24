@@ -20,8 +20,8 @@ no bank login, no uploads.
 - **Insights:** a month or a year on one page: what's left over, where the
   money went and how that changed, top places, the days you spend most,
   investing, and a forecast with one tip. Parts with nothing to show stay hidden.
-- **Settings:** your bank money, and one list of categories with their
-  budgets. Below that: repeats, things you're saving up for, a check against
+- **Settings:** your bank money, and the income that repeats, and one list of
+  categories with their budgets. Below that: repeats, things you're saving up for, a check against
   your real bank balance, and backup. The first time you open Nudge, this page
   is the setup.
 - **Quick page (`/quick`):** fill in a few blanks and see whether your

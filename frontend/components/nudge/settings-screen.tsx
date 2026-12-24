@@ -13,6 +13,7 @@ import { BankMatch } from "./bank-match";
 import { Categories } from "./categories";
 import { Goals } from "./goals";
 import { HomeScreenGuide } from "./home-screen-guide";
+import { Income } from "./income";
 import { Repeats, type ListProps } from "./repeats";
 import { Button, Card, SavedAmount, SelectField, TextButton, TextField } from "./ui";
 import type { Update } from "./use-nudge";
@@ -34,13 +35,13 @@ export function SettingsScreen({ state, today, canSave, update, replace, say, on
   const [entered, setEntered] = useState(!first || bankMoney(state) !== 0);
   const [problem, setProblem] = useState<string | null>(null);
   const page = useRef<HTMLDivElement>(null);
-  const repeats = activeIncomes(state).length + activeCategories(state).filter(isAutomatic).length;
+  const repeats = activeIncomes(state).filter((i) => i.frequency === "once").length + activeCategories(state).filter(isAutomatic).length;
   const names = Object.keys(state.learned).length;
 
   const start = () => {
     const wrong = page.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
     if (wrong || !entered) {
-      setProblem(wrong ? "Check the box in red. Amounts look like 120 or 120.50, and a category needs a name." : "Add the money in your bank first.");
+      setProblem(wrong ? "Something's missing in the selected box. Fill it in, or remove that row with ×." : "Add the money in your bank first.");
       return (wrong ?? page.current?.querySelector("input"))?.focus();
     }
     update(finishSetup);
@@ -74,6 +75,9 @@ export function SettingsScreen({ state, today, canSave, update, replace, say, on
           </p>
         )}
       </div>
+
+      <h2 className="mb-1 mt-10 font-display text-xl">Income</h2>
+      <Income {...lists} />
 
       <h2 className="mb-1 mt-10 font-display text-xl">Categories and budgets</h2>
       <Categories {...lists} />

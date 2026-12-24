@@ -1,7 +1,7 @@
 /** Income and categories that repeat, and what's still to come. */
 import { addDays, expandRepeatingEvents } from "../runway";
 import { activeCategories, activeIncomes, isAutomatic, isPutAside } from "./categories";
-import { earlier, later, mondayOf, monthEnd, monthStart, sundayOf, twoWeeksOf } from "./dates";
+import { earlier, isDate, later, mondayOf, monthEnd, monthStart, sundayOf, twoWeeksOf } from "./dates";
 import { add } from "./money";
 import { investEvents } from "./invest";
 import { newId, OTHER, type Category, type Frequency, type Goal, type LogItem, type NudgeState, type Per, type RepeatingItem } from "./state";
@@ -20,6 +20,18 @@ const KEEP_PAYDAYS = 30;
 export function makeRepeating(id: string, name: string, amount: number, frequency: Frequency, next: string): RepeatingItem {
   return { id, name, amount, frequency, next, ...(frequency === "monthly" ? { dayOfMonth: Number(next.slice(8)) } : {}) };
 }
+
+/** Changes part of a repeating item. The same date keeps its day, so the 31st stays the 31st after February. */
+export function changeRepeating(item: RepeatingItem, changes: Partial<RepeatingItem>): RepeatingItem {
+  const next = { ...item, ...changes };
+  const made = { ...makeRepeating(next.id, next.name, next.amount, next.frequency, next.next) };
+  const sameDay = item.dayOfMonth !== undefined && next.next === item.next && next.frequency === "monthly";
+  return sameDay ? { ...made, dayOfMonth: item.dayOfMonth } : made;
+}
+
+/** A payday has to be after today: one that's here would be added while its amount is still being typed. */
+export const paydayProblem = (date: string, today: string): string | null =>
+  !isDate(date) || date <= today ? "Pick a date after today." : date > addDays(today, MAX_DAYS) ? "Pick a date within two years." : null;
 
 /** A category that pays itself. */
 export function makeBill(id: string, name: string, amount: number, per: Per, next: string, type: Category["type"] = "spending"): Category {

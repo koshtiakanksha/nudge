@@ -244,17 +244,27 @@ describe("Settings", () => {
   it("has the optional budget and goal, and everything that was in Setup", () => {
     const html = settings({ budget: 900, investGoals: [{ from: "2026-12", amount: 100 }], balance: 2800, cardOwed: 200, learned: { walmart: "groc" } });
     for (const value of ["900", "100", "3000", "200", "2027-05-15"]) expect(html).toContain(`value="${value}"`);
-    for (const words of ["Let go of the $100 waiting", "Match your bank", "Card owed now", "Pay Every 2 weeks, next Jan 15 +$400", "Rent Monthly, next Feb 1 $500", "Remembered stores", "Export", "Import", "Start over"]) expect(textOf(html)).toContain(words);
+    for (const words of ["Let go of the $100 waiting", "Match your bank", "Card owed now", "Rent Monthly, next Feb 1 $500", "Remembered stores", "Export", "Import", "Start over"]) expect(textOf(html)).toContain(words);
     expect(html).toContain('aria-label="Forget walmart"');
   });
   it("has categories and budgets as one list, changed in place", () => {
     const html = settings({ bills: [INVEST, { ...INVEST, id: "em", name: "Emergency fund", type: "saving", amount: 50 }] });
     const names = Array.from(html.matchAll(/aria-label="Name of ([^"]+)"/g), (m) => m[1]);
+    expect(names.shift()).toBe("Pay"); // income comes first
     expect(names).toEqual(["Groceries", "Eating out", "Fun", "Shopping", "Other", "Index fund", "Emergency fund"]);
     for (const name of names) expect(html.includes(`aria-label="Remove ${name}"`), name).toBe(name !== "Other"); // entries without a home go there
     expect(html).toMatch(/aria-label="Set aside for Emergency fund"[^>]*value="50"/);
     expect(textOf(html)).toContain("+ Add category");
     expect(textOf(html.slice(html.indexOf("Categories and budgets"), html.indexOf("Repeats")))).not.toMatch(/Edit|Save|Kind/);
+  });
+  it("has income before spending, changed in place, and not again under Repeats", () => {
+    const html = settings();
+    for (const field of [/aria-label="Name of Pay"[^>]*value="Pay"/, /aria-label="Amount of Pay"[^>]*value="400"/, /aria-label="Next payday for Pay"[^>]*value="2027-01-15"/, /aria-label="How often for Pay"[^>]*>.*?<option value="biweekly" selected="">/]) expect(html).toMatch(field);
+    expect(html.indexOf('aria-label="Name of Pay"')).toBeLessThan(html.indexOf('aria-label="Name of Groceries"'));
+    expect(textOf(html)).toContain("Income per month: $866.67 Total limits per month: $0");
+    expect(textOf(html)).toMatch(/Repeats 1 Rent Monthly/);
+    const grant = { id: "g", name: "Grant", amount: 500, frequency: "once" as const, next: "2027-03-01" };
+    expect(textOf(settings({ incomes: [grant] }))).toMatch(/Repeats 2 Grant One time/);
   });
   it("shows the invest goal the way it was typed", () => {
     const html = settings({ investGoals: [{ from: "2027-01", amount: 108.33, typed: { amount: 25, per: "week" } }] });
@@ -271,7 +281,7 @@ describe("Settings", () => {
   });
   it("is the first page for new people, with only what they need", () => {
     const text = textOf(renderToStaticMarkup(<SettingsScreen {...props} state={blankState(WED)} canSave replace={nothing} onStart={nothing} />));
-    expect(text).toMatch(/Set up Nudge .* Money in bank Card owed \(optional\) Categories and budgets Spending .* \+ Add category Investments Invest goal .* Total limits per month: \$0 .* Import .* Start $/);
+    expect(text).toMatch(/Set up Nudge .* Money in bank Card owed \(optional\) Income Pay that repeats\. It adds itself on each payday\. \+ Add income Categories and budgets Spending .* \+ Add category Investments Invest goal .* Total limits per month: \$0 .* Import .* Start $/);
     expect(text).not.toMatch(/Repeats|Forecast until|Match your bank|Start over/);
     expect(textOf(settings())).not.toContain("Set up Nudge");
   });
