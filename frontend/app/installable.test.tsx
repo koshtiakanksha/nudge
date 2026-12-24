@@ -23,6 +23,12 @@ describe("manifest", () => {
     expect(icons.map((icon) => icon.sizes)).toEqual(["192x192", "512x512", "192x192", "512x512"]);
     for (const icon of icons) expect(pngSize(`../public${icon.src}`)).toBe(icon.sizes);
   });
+  it("has everything Android needs to install it", () => {
+    const { icons, scope, id } = manifest();
+    expect([scope, id]).toEqual(["/", "/"]);
+    const sizes = (maskable: boolean) => icons!.filter((icon) => (icon.purpose === "maskable") === maskable).map((icon) => icon.sizes);
+    expect([sizes(false), sizes(true)]).toEqual([["192x192", "512x512"], ["192x192", "512x512"]]);
+  });
   it("has an Apple touch icon", () => {
     expect(pngSize("./apple-icon.png")).toBe("180x180");
   });
@@ -34,6 +40,12 @@ describe("Home Screen guide", () => {
     const html = renderToStaticMarkup(<HomeScreenGuide hasNumbers />);
     expect(html).toContain("Open Backup above and tap Export.");
     expect(html).toContain("tap Import");
+  });
+  it("has steps for Android, where the numbers are already there", () => {
+    const html = renderToStaticMarkup(<HomeScreenGuide hasNumbers />);
+    expect(html).toContain("In Chrome, tap ⋮ at the top right.");
+    expect(html).toContain("Tap Install app.");
+    expect(html).toContain("nothing to move");
   });
 });
 
