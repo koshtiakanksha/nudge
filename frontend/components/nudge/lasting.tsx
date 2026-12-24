@@ -29,7 +29,7 @@ export function Lasting({ state, today }: { state: NudgeState; today: string }) 
 }
 
 function Answer({ found, state, today }: { found: Found; state: NudgeState; today: string }) {
-  const { runsOut, pace, now, target, shortAnyway, setAside, tip } = found;
+  const { runsOut, pace, now, target, cuts, fixed, shortAnyway, setAside, tip } = found;
   const end = shortDay(found.end);
   const owed = state.cardOwed ?? 0;
   const uses = pace.from === "spent" ? `Uses your average of ${money(now)} a week` : `Uses your limits, ${money(now)} a week, until there are two weeks of purchases`;
@@ -48,20 +48,36 @@ function Answer({ found, state, today }: { found: Found; state: NudgeState; toda
           <p className="mt-1">
             {money(now)} a week now → {money(target)} a week
           </p>
+          {cuts.length > 0 && (
+            <ul aria-label="Where to spend less" className="mt-3 space-y-1.5 border-t border-moss/20 pt-3">
+              {cuts.map(({ id, name, less, up }) => (
+                <li key={id} className="flex items-baseline justify-between gap-4">
+                  <span className="min-w-0 break-words">
+                    {name}
+                    {up && <span className="block text-sm text-slate">{`${money(up.amount)} more than ${up.when}`}</span>}
+                  </span>
+                  <span className="shrink-0 tabular-nums">{money(less)} less</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
       {runsOut && target === null && (
         <p className="mt-4">
-          Spending less isn&apos;t enough to make it to {end}. Even at $0 a week you&apos;d be {money(shortAnyway)} short, so it takes more income or lower repeats.
+          Spending less isn&apos;t enough to make it to {end}. Even with only your fixed costs you&apos;d be {money(shortAnyway)} short, so it takes more income.
         </p>
       )}
       {tip && <p className="mt-4">{tip}</p>}
       <p className="mt-3 text-sm text-slate">
-        {uses}, plus your income and repeats.{off && ` Also taken off: ${off}.`}
+        {uses}, plus your income and repeats.{fixed.length > 0 && ` Fixed costs stay as they are: ${listOf(fixed)}.`}{off && ` Also taken off: ${off}.`}
       </p>
     </>
   );
 }
+
+const NAMED = 3;
+const listOf = (names: string[]) => (names.length > NAMED ? `${names.slice(0, NAMED).join(", ")} and ${names.length - NAMED} more` : names.join(", "));
 
 /** Your pace, and the one that makes it. The slider over them reads out any day. */
 function Lines({ found, today }: { found: Found; today: string }) {

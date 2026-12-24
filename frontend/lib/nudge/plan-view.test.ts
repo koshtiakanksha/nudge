@@ -26,7 +26,7 @@ describe("planHeadline", () => {
     expect(good).toBe(false);
   });
   it("is honest when spending less can't fix it", () => {
-    expect(headline({ balance: 300, incomes: [] }).note).toContain("You'd need more income or lower bills.");
+    expect(headline({ balance: 300, incomes: [] }).note).toContain("You'd need more income.");
   });
 });
 

@@ -108,8 +108,7 @@ export interface Forecast extends Simulation {
 }
 
 /** Run-out day, tightest day and ending balance at a steady weekly spend. */
-export function runwayAt(state: NudgeState, today: string, weeklySpending: number): RunwayResult {
-  const events = upcoming(state, today);
+export function runwayAt(state: NudgeState, today: string, weeklySpending: number, events = upcoming(state, today)): RunwayResult {
   return computeRunway({
     startDate: today,
     endDate: planEnd(state, today),

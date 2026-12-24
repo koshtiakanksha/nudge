@@ -1,4 +1,5 @@
 /** Every change the user can make. Each returns a new state and leaves the old one alone. */
+import { looksFixed } from "./fixed";
 import { affectsPlan, kindIn, PER_YEAR, withKind } from "./categories";
 import { add } from "./money";
 import { learn, nameToLearn, type Purchase } from "./quick-add";
@@ -265,6 +266,18 @@ export function deleteCategory(state: NudgeState, id: string, today: string): Nu
     return moved === undefined ? past : { ...past, totals: { ...totals, [OTHER]: add(totals[OTHER] ?? 0, moved) } };
   });
   return removeCategory({ ...state, history, log: state.log.map((l) => (l.category === id ? { ...l, category: OTHER } : l)) }, id, today);
+}
+
+/** Choosing what Nudge would say anyway goes back to letting it work that out. */
+export function setFixed(state: NudgeState, id: string, fixed: boolean, today: string): NudgeState {
+  return {
+    ...state,
+    categories: state.categories.map((c) => {
+      if (c.id !== id) return c;
+      const { fixed: _old, ...category } = c;
+      return looksFixed(state, category, today) === fixed ? category : { ...category, fixed };
+    }),
+  };
 }
 
 // --- Remembered stores ------------------------------------------------------------

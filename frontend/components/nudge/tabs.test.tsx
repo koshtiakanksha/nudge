@@ -211,7 +211,7 @@ describe("Insights", () => {
     const show = (changes: Partial<NudgeState>) => renderToStaticMarkup(<Lasting state={stateWith({ bills: [], incomes: [], budget: null, investGoals: [], end: "2027-03-16", balance: 700, log: spending(20), ...changes })} today={WED} />);
     const short = show({ cardOwed: 40 });
     expect(textOf(short)).toMatch(/^ Will my money last\? Money left: \$740 in your bank today At this pace, you run short on Feb 10 /);
-    expect(textOf(short)).toContain("To make it to Mar 16: spend $70 less a week $140 a week now → $70 a week");
+    expect(textOf(short)).toContain("To make it to Mar 16: spend $70 less a week $140 a week now → $70 a week Groceries $70 less");
     expect(textOf(short)).toContain("Uses your average of $140 a week, plus your income and repeats. Also taken off: the $40 you owe on your card.");
     expect(short).toMatch(/text-amber">At this pace/);
     expect(short.match(/<polyline/g)).toHaveLength(2);
@@ -221,7 +221,7 @@ describe("Insights", () => {
     expect(fine).toMatch(/text-moss">You&#x27;ll make it to Mar 16 with \$600 left</);
     expect(fine.match(/<polyline/g)).toHaveLength(1);
     expect(fine).not.toMatch(/less a week|bg-amber|--amber/);
-    expect(textOf(show({ balance: -100 }))).toContain("Spending less isn't enough to make it to Mar 16. Even at $0 a week you'd be $100 short");
+    expect(textOf(show({ balance: -100 }))).toContain("Spending less isn't enough to make it to Mar 16. Even with only your fixed costs you'd be $100 short, so it takes more income.");
     expect(textOf(show({ log: [], categories: [] }))).toContain("Once you have two weeks of purchases, or a spending limit, this says whether it lasts until Mar 16.");
     expect(textOf(show({ end: "2027-01-01" }))).toContain("Your end date, Jan 1, has passed.");
     for (const html of [short, fine]) expect(textOf(html)).not.toMatch(/%/);
@@ -285,6 +285,12 @@ describe("Settings", () => {
     expect(textOf(html)).toMatch(/Repeats 1 Rent Monthly/);
     const grant = { id: "g", name: "Grant", amount: 500, frequency: "once" as const, next: "2027-03-01" };
     expect(textOf(settings({ incomes: [grant] }))).toMatch(/Repeats 2 Grant One time/);
+  });
+  it("shows which costs are fixed, with a way to change each", () => {
+    const html = settings({ bills: [{ id: "ph", name: "Phone", amount: 0, per: "month", type: "spending" }] });
+    const chosen = (name: string) => html.match(new RegExp(`aria-label="${name}: fixed or flexible".*?aria-pressed="true"[^>]*>(\\w+)<`))?.[1];
+    expect([chosen("Phone"), chosen("Groceries"), chosen("Other")]).toEqual(["Fixed", "Flexible", undefined]);
+    expect(textOf(html)).toContain("Fixed costs 1 Nudge works this out by itself");
   });
   it("shows the invest goal the way it was typed", () => {
     const html = settings({ investGoals: [{ from: "2027-01", amount: 108.33, typed: { amount: 25, per: "week" } }] });

@@ -117,6 +117,16 @@ describe("investments", () => {
   });
 });
 
+it("keeps what the user said is fixed or flexible", () => {
+  const sample = { ...v6, categories: [{ ...categories[1], fixed: false }, { ...categories[2], fixed: true }] };
+  const store = browser({ [STORAGE_KEY]: JSON.stringify(sample) });
+  const loaded = loadState(store);
+  if (loaded.status !== "ok") throw new Error(loaded.status);
+  expect(loaded.state.categories[0].fixed).toBe(false);
+  saveState(store, loaded.state);
+  expect(loadState(store)).toEqual(loaded);
+});
+
 it("always saves in the same place, so no version hides another's numbers", () => {
   expect(STORAGE_KEY).toBe("nudge.app.v3");
   expect(OLD_KEYS).toEqual(["nudge.app.v2", "nudge.app.v1"]);

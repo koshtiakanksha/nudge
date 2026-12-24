@@ -500,7 +500,7 @@ function Answer({
             className="block h-11 w-full accent-moss"
           />
           {needed === null ? (
-            <p className="text-sm text-slate">Spending less won&apos;t be enough on its own. You&apos;d need more income or lower bills.</p>
+            <p className="text-sm text-slate">Spending less won&apos;t be enough on its own. You&apos;d need more income.</p>
           ) : (
             <div className="flex min-h-11 items-center justify-between gap-3 text-sm">
               <p className="text-slate">{formatCurrency(Math.min(needed, inputs.weeklySpending))} less a week and your money lasts.</p>

@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { bankMoney, changeStore, editPlan, finishSetup, forgetStore, setBankMoney, setCardOwed } from "@/lib/nudge/actions";
+import { bankMoney, changeStore, editPlan, finishSetup, forgetStore, setBankMoney, setCardOwed, setFixed } from "@/lib/nudge/actions";
 import { activeCategories, activeIncomes, isAutomatic, loggable } from "@/lib/nudge/categories";
 import { isDate, shortDay } from "@/lib/nudge/dates";
+import { fixedCategories, isFixed } from "@/lib/nudge/fixed";
 import { exactMoney } from "@/lib/nudge/money";
-import { blankState, deleteOldCopy, type NudgeState } from "@/lib/nudge/state";
+import { blankState, deleteOldCopy, OTHER, type NudgeState } from "@/lib/nudge/state";
 import { addDays } from "@/lib/runway";
 import { ExportButton, ImportButton } from "./backup";
 import { BankMatch } from "./bank-match";
@@ -15,7 +16,7 @@ import { Goals } from "./goals";
 import { HomeScreenGuide } from "./home-screen-guide";
 import { Income } from "./income";
 import { Repeats, type ListProps } from "./repeats";
-import { Button, Card, SavedAmount, SelectField, TextButton, TextField } from "./ui";
+import { Button, Card, SavedAmount, Segments, SelectField, TextButton, TextField } from "./ui";
 import type { Update } from "./use-nudge";
 
 const MAX_DAYS = 731;
@@ -91,6 +92,9 @@ export function SettingsScreen({ state, today, canSave, update, replace, say, on
         <div className="mt-10 divide-y divide-line border-y border-line">
           <Section title="Repeats" value={String(repeats)}>
             <Repeats {...lists} />
+          </Section>
+          <Section title="Fixed costs" value={String(fixedCategories(state, today).length)}>
+            <FixedCosts {...lists} />
           </Section>
           <Section title="Saving up for" value={String(state.goals.length)}>
             <Goals {...lists} />
@@ -202,6 +206,32 @@ function EndDate({ state, today, update, label }: { state: NudgeState; today: st
         if (!problem(end)) update((s, day) => editPlan(s, { end }, day));
       }}
     />
+  );
+}
+
+const COSTS = [
+  { id: "fixed", name: "Fixed" },
+  { id: "flexible", name: "Flexible" },
+] as const;
+
+/** What Nudge made of each category, and a way to change it. */
+export function FixedCosts({ state, today, update }: Omit<ListProps, "say">) {
+  return (
+    <>
+      <p className="mb-4 text-sm text-slate">Nudge works this out by itself, and never suggests spending less on fixed ones. Change any it got wrong.</p>
+      <ul className="space-y-3">
+        {loggable(state)
+          .filter((c) => c.type === "spending" && c.id !== OTHER)
+          .map((c) => (
+            <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_11.5rem] items-center gap-3">
+              <span className="break-words">{c.name}</span>
+              <span className="text-sm">
+                <Segments label={`${c.name}: fixed or flexible`} options={[...COSTS]} value={isFixed(state, c, today) ? "fixed" : "flexible"} onChange={(cost) => update((s, day) => setFixed(s, c.id, cost === "fixed", day))} />
+              </span>
+            </li>
+          ))}
+      </ul>
+    </>
   );
 }
 

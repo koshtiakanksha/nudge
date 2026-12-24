@@ -1,7 +1,7 @@
 /** "Will my money last?". Amounts are easy to check by hand: $20 a day, and March 16 is 70 days from January 6, both included. */
 import { describe, expect, it } from "vitest";
 import { bought, spending, stateWith, WED } from "./fixtures";
-import { lasting, lastingChart, weeklyPace, type Lasting } from "./lasting";
+import { cutsFor, lasting, lastingChart, weeklyPace, type Lasting } from "./lasting";
 import { makeBill, makeRepeating } from "./schedule";
 import type { NudgeState } from "./state";
 
@@ -20,12 +20,6 @@ describe("the pace", () => {
     const log = spending(20).slice(0, 13);
     expect(weeklyPace(state({ log }), WED)).toEqual({ perWeek: 153.85, from: "limits" });
     expect(lasting(state({ log, categories: [] }), WED)).toBe("early");
-  });
-  it("counts rent typed by hand once a month, however long the log is", () => {
-    for (const days of [14, 28]) {
-      const log = [...spending(20).slice(0, days), bought("2027-01-02", "january", 520, "home")];
-      expect(weeklyPace(state({ bills: [HOME], log }), WED)!.perWeek).toBe(260); // 140 and 520 × 12/52
-    }
   });
   it("leaves out what already repeats", () => {
     const gym = makeBill("g", "Gym", 30, "month", "2027-02-03");
@@ -84,17 +78,51 @@ it("keeps the chart readable when the pace goes far below $0", () => {
   expect(c.target!.split(" ")).toHaveLength(70);
 });
 
-describe("the tip", () => {
-  const log = [...spending(12, "eat", "tacos"), ...spending(30, "groc", "walmart")];
-  const amount = (text: string) => Number(text.split("$").at(-1)!.replace(",", ""));
-  it("cuts about a quarter of the biggest thing that isn't a need, and adds up", () => {
-    const { tip, left } = answer({ log, balance: 9000 });
-    expect(tip).toMatch(/^Cut eating out by \$20\/week → \$[\d,]+$/);
-    expect(amount(tip!) - left).toBe(200); // 10 weeks
+describe("where to spend less", () => {
+  const share = (name: string, perWeek: number, up = 0) => ({ id: name, name, perWeek, up: up ? { amount: up, when: "by Dec 6" } : null });
+  it("goes in order, up to half of each, and adds up", () => {
+    const less = (amount: number) => cutsFor([share("a", 50.5, 40), share("b", 100), share("c", 20)], amount).map((c) => [c.name, c.less]);
+    expect(less(10)).toEqual([["a", 10]]);
+    expect(less(60)).toEqual([["a", 25], ["b", 35]]);
+    expect(less(120)).toEqual([["a", 50], ["b", 60], ["c", 10]]);
+    expect(less(171)).toEqual([["a", 51], ["b", 100], ["c", 20]]); // 50 cents lost to whole dollars
+    expect(less(400)).toEqual([]);
   });
-  it("says how much longer money lasts, and never says to cut rent", () => {
-    expect(answer({ log, balance: 1500 }).tip).toMatch(/^Cut eating out by \$20\/week → lasts until \w+ \d+$/);
-    expect(answer({ bills: [HOME], log: [...spending(20), bought("2027-01-02", "january", 520, "home")] }).tip).toBeNull();
-    expect(answer({ log, end: "2027-01-12" }).tip).toBeNull();
+  /** January 20. Eating out went up, groceries went down. */
+  const LATER = "2027-01-20";
+  const log = [
+    ...Array.from({ length: 20 }, (_, i) => bought(`2026-12-${String(i + 1).padStart(2, "0")}`, "walmart", 30, "groc")),
+    ...Array.from({ length: 20 }, (_, i) => bought(`2027-01-${String(i + 1).padStart(2, "0")}`, "walmart", 20, "groc")),
+    ...[4, 8, 12, 16].flatMap((day) => [bought(`2026-12-${String(day).padStart(2, "0")}`, "tacos", 10), bought(`2027-01-${String(day).padStart(2, "0")}`, "tacos", 25)]),
+    bought("2026-12-03", "rent", 500, "home"), bought("2027-01-03", "rent", 700, "home"),
+  ];
+  const found = (changes: Changes = {}) => lasting(state({ bills: [HOME], log, end: "2027-04-30", ...changes }), LATER) as Lasting;
+  it("starts with what went up most since last month, and never with rent", () => {
+    const { cuts, now, target, tip } = found({ balance: 3500 });
+    expect(cuts[0]).toMatchObject({ name: "Eating out", up: { amount: 60, when: "by Dec 20" } });
+    expect(cuts.map((c) => c.name)).not.toContain("Rent"); // it went up by $200
+    expect(cuts.reduce((sum, c) => sum + c.less, 0)).toBe(now - target!);
+    expect(tip).toBeNull();
+  });
+  it("gives a tip in the same order when money lasts", () => {
+    const { tip, left } = found({ balance: 9000 });
+    expect(tip).toMatch(/^Cut eating out by \$5\/week → \$[\d,]+$/);
+    expect(Number(tip!.split("$").at(-1)!.replace(",", "")) - left).toBeGreaterThan(70); // 101 days at $5 a week
+  });
+  it("has nothing to say when only fixed costs are left", () => {
+    expect(answer({ categories: [HOME], log: spending(20, "home", "rent"), balance: 9000 })).toBe("early");
+    expect(answer({ end: "2027-01-12" }).tip).toBeNull();
+  });
+  it("uses the limits of flexible categories only, before there's history", () => {
+    const phone = { ...HOME, id: "ph", name: "Phone", amount: 52 };
+    const start = answer({ bills: [phone], log: [] });
+    expect(start.pace).toEqual({ perWeek: 153.85, from: "limits" });
+    expect(start.fixed).toEqual(["Phone"]);
+    expect(start.cuts.map((c) => c.name)).not.toContain("Phone");
+  });
+  it("takes fixed costs out of one limit for everything", () => {
+    const none = stateWith({ bills: [] }).categories.map((c) => ({ ...c, amount: 0 }));
+    const s = state({ budget: 1300, categories: [HOME, ...none], log: [bought("2027-01-02", "rent", 520, "home")] });
+    expect(weeklyPace(s, WED)).toEqual({ perWeek: 180, from: "limits" }); // $300 and $120 a week
   });
 });

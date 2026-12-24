@@ -83,6 +83,8 @@ export interface Category {
   dayOfMonth?: number;
   /** A payment that repeats, or is still to come: the category it counts under. */
   into?: string;
+  /** Fixed or flexible, as chosen by the user. Not set while Nudge works it out. */
+  fixed?: boolean;
   /** Taken off the list, but still needed to show past months. */
   removed?: true;
 }
@@ -292,6 +294,7 @@ function category(item: Fields): Category {
     ...(next ? { next } : {}),
     ...(day ? { dayOfMonth: day } : {}),
     ...(typeof item.into === "string" ? { into: item.into } : {}),
+    ...(typeof item.fixed === "boolean" ? { fixed: item.fixed } : {}),
     ...(item.removed === true ? { removed: true as const } : {}),
   };
 }

@@ -53,10 +53,15 @@ every version saved it, so an update can't lose any.
   over. It's set aside in the forecast, and new investments pay it off first.
 - **Dates before you started** only count when looking back, because your
   starting balance already includes them.
+- **Fixed costs** are found automatically (`lib/nudge/fixed.ts`): a category
+  that has a repeat, costs about the same around the same day each month, or
+  has a name like rent, phone or insurance. Everything else is flexible. The
+  forecast expects fixed costs again a month later, and nothing ever suggests
+  cutting them: tips start with the flexible category that went up most since
+  last month. Settings can override each one.
 - **"Will my money last?"** uses your average week over the last four, your
   income and what repeats. Savings, investing and goals to come are taken off
-  too. Rent typed in by hand counts once a month, and not at all if it also
-  repeats. Until there are two weeks of purchases it uses your limits. It's an
+  too. Until there are two weeks of purchases it uses your limits. It's an
   estimate, not a promise.
 
 `lib/nudge/week.ts` still works out a safe amount for each week, but no

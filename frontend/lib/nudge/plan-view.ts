@@ -18,7 +18,7 @@ export function planHeadline(f: Forecast, state: NudgeState, today: string): { t
     const spendingLess = runwayAt(state, today, 0).runOutDate === null;
     return {
       title: `Money runs out around ${shortDay(runOutDate)}.`,
-      note: `${pace} ${spendingLess ? "Follow the weekly amounts below to stay on track." : "Spending less won't be enough on its own. You'd need more income or lower bills."}`,
+      note: `${pace} ${spendingLess ? "Follow the weekly amounts below to stay on track." : "Spending less won't be enough on its own. You'd need more income."}`,
       good: false,
     };
   }
