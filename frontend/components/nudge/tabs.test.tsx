@@ -150,12 +150,51 @@ describe("Add", () => {
 });
 
 describe("Insights", () => {
-  const log = [pay(1000), bought(WED, "walmart", 60, "groc"), bought(WED, "tacos", 20)];
-  const html = renderToStaticMarkup(<InsightsScreen {...props} state={now({ log, budget: 900 })} month="2027-01" setMonth={nothing} onEntries={nothing} />);
-  it("has a bar for each month, where it went, notes and the forecast", () => {
-    expect(html.match(/aria-label="\w+ 2027, /g)).toHaveLength(12);
-    expect(html).toContain('aria-label="January 2027, $1,000 in, $80 spent"');
-    expect(textOf(html)).toMatch(/Where it went in January Groceries 75% \$60 Eating out 25% \$20 .*Worth knowing .* At this pace: \$[\d,]+ by May 15/);
+  const log = [pay(1000), bought(WED, "walmart", 60, "groc"), bought(WED, "tacos", 20), bought("2026-12-02", "walmart", 80, "groc"), pay(500, "2026-12-01")];
+  const show = (startIn: "month" | "year", changes: Partial<NudgeState> = {}, month = "2027-01") =>
+    renderToStaticMarkup(<InsightsScreen {...props} state={now({ log, budget: 900, ...changes })} month={month} setMonth={nothing} onEntries={nothing} startIn={startIn} />);
+  it("goes from the cards to the notes, in order", () => {
+    const text = textOf(show("month"));
+    const order = ["Month Year ‹ January 2027 ›", "Kept $920", "Savings rate 92%", "Spent $80", "Invested $0", "Where it went", "Top places", "When you spend", "Investing In 2027", "Forecast By May 15, at this pace: $", "Worth knowing"];
+    const found = order.map((words) => text.indexOf(words));
+    expect(found).not.toContain(-1);
+    expect(found).toEqual([...found].sort((x, y) => x - y));
+  });
+  it("shows changes in green when down and amber when up", () => {
+    const text = textOf(show("month"));
+    expect(text).toContain("Kept $920 $500 more than by Dec 6");
+    expect(text).toContain("Groceries $60 -25% Eating out $20 new Changes are against what you'd spent by Dec 6.");
+    expect(show("month")).toMatch(/text-moss">-25%/);
+    expect(show("month", { log: [...log, bought(WED, "aldi", 60, "groc")] })).toMatch(/text-amber">\+50%/);
+  });
+  it("has a donut slice for each part and the total in the middle", () => {
+    const html = show("month");
+    expect(html.match(/<circle/g)).toHaveLength(2);
+    expect(textOf(html)).toMatch(/\$80 spent Groceries/);
+  });
+  it("has a square for each day so far, and none for days to come", () => {
+    const html = show("month");
+    expect(html.match(/aria-label="\w{3}, Jan \d+: \$\d+"/g)).toHaveLength(6);
+    expect(html).toContain('aria-label="Wed, Jan 6: $80"');
+  });
+  it("shows a year with bars only for months that have something", () => {
+    const html = show("year", { log: [...log, bought("2026-10-05", "aldi", 10, "groc")] }, "2026-12");
+    expect(html.match(/aria-label="\w+ 2026, /g)).toHaveLength(2);
+    expect(html).toContain('aria-label="December 2026, $500 in, $80 spent"');
+    expect(textOf(html)).toContain("Month Year ‹ 2026 ›");
+    expect(textOf(html)).toContain("$90 spent Groceries $90");
+    expect(html).toContain('aria-label="Mondays in October: $3 on average"');
+  });
+  it("says so when a period is empty, and keeps the forecast", () => {
+    const text = textOf(show("month", {}, "2026-11"));
+    expect(text).toContain("Nothing added for November yet. Investing");
+    expect(text).toContain("Forecast By May 15");
+    expect(text).not.toContain("Top places");
+  });
+  it("explains why a typed month has no places or days", () => {
+    const text = textOf(show("month", { history: [{ month: "2026-11", totals: { groc: 300 }, income: { pay: 800 } }] }, "2026-11"));
+    expect(text).toContain("Kept $500");
+    expect(text.match(/This needs single entries/g)).toHaveLength(2);
   });
 });
 

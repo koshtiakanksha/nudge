@@ -139,7 +139,7 @@ export function monthView(state: NudgeState, month: string): MonthView {
   };
 }
 
-const monthsWithData = (state: NudgeState) =>
+export const monthsWithData = (state: NudgeState) =>
   Array.from(new Set([...state.history.map((past) => past.month), ...state.log.map((l) => monthOf(l.date))]));
 
 /** The first month with anything in it, or this one. */
