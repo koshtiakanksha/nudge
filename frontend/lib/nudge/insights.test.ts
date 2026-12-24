@@ -23,16 +23,16 @@ describe("insights", () => {
   it("adds up repeat purchases and the biggest category", () => {
     const log = Array.from({ length: 6 }, (_, i) => bought(addDays(WED, -5 * i), i % 2 ? "coffee" : "coffee run", 5));
     expect(text(log, "repeat")).toEqual(["Coffee: 6 times in 26 days, $30. That's about $421 a year."]);
-    expect(text(log, "top")).toEqual(["Eating out is 100% of your spending in the last 30 days ($30)."]);
+    expect(text(log, "top")).toEqual(["Eating out was your biggest cost in the last 30 days: $30."]);
   });
   it("compares weekends with weekdays", () => {
     const isWeekend = (day: string) => [0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay());
-    expect(text(daily((d) => (isWeekend(d) ? 30 : 10)), "weekend")).toEqual(["Weekends cost you 3.0× a weekday ($30 vs $10 a day)."]);
+    expect(text(daily((d) => (isWeekend(d) ? 30 : 10)), "weekend")).toEqual(["You spend more on weekends: $30 a day, and $10 on weekdays."]);
     expect(text(daily(() => 10), "weekend")).toEqual([]);
   });
   it("notices spending after payday", () => {
     const log = daily((d) => (d >= "2027-01-01" && d <= "2027-01-03" ? 40 : 10));
-    expect(text(log, "payday", { paydays: ["2027-01-01"] })).toEqual(["In the 3 days from payday you spend 3.0× your normal day."]);
+    expect(text(log, "payday", { paydays: ["2027-01-01"] })).toEqual(["In the 3 days from payday you spend $40 a day. Your usual is $13."]);
     expect(text(log, "payday")).toEqual([]);
   });
   describe("charges that look monthly", () => {

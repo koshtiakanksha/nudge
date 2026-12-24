@@ -44,8 +44,8 @@ export interface LogItem {
   source?: string;
   /** Added with a date in the past, so the balance already includes it. */
   historyOnly?: true;
-  /** Added to a month whose totals were typed in, so it counts on top of them. */
-  onTop?: true;
+  /** Already part of the totals typed for its month. Only in older data, where totals replaced the entries. */
+  inTotal?: true;
   /** Added by the user, though its kind usually adds itself. */
   byHand?: true;
 }
@@ -53,7 +53,7 @@ export interface LogItem {
 /** Everyday spending, including money put back in a category. */
 export const isEveryday = (item: LogItem) => item.kind === undefined || item.kind === "match";
 
-/** A month from before Nudge, typed in as totals. Only for looking back. */
+/** A whole month typed in as totals. They add to any entries in it. */
 export interface PastMonth {
   /** "YYYY-MM" */
   month: string;
@@ -61,6 +61,8 @@ export interface PastMonth {
   totals: Record<string, number>;
   /** The same for each income, if any was typed. */
   income?: Record<string, number>;
+  /** The bank balance was changed by these totals. Not set if it already included them. */
+  inBank?: true;
 }
 
 /** "once" always has a date. */
@@ -248,7 +250,19 @@ function pastMonth(past: Fields, category: (id: string) => string, source: (id: 
     return totals;
   };
   const income = optional(past.income, (value) => read(value, source)); // not in months typed before income was asked for
-  return { month: month(past.month), totals: read(past.totals, category), ...(income ? { income } : {}) };
+  return { month: month(past.month), totals: read(past.totals, category), ...(income ? { income } : {}), ...(past.inBank === true ? { inBank: true as const } : {}) };
+}
+
+/**
+ * Before format 6, a month's totals replaced its entries, apart from those added
+ * later ("onTop"). Marking the replaced ones keeps every old month as it was.
+ */
+function wasReplaced(item: LogItem, onTop: boolean, history: PastMonth[]): boolean {
+  const past = history.find((p) => p.month === item.date.slice(0, 7));
+  if (!past || onTop || (item.kind === "planned" && item.amount >= 0)) return false;
+  const moneyIn = item.kind === "income" || item.kind === "planned";
+  const typed = moneyIn ? past.income : past.totals;
+  return !!typed && !(item.historyOnly && typed[moneyIn ? item.source ?? OTHER : item.category] === undefined);
 }
 
 /** Coming up items, from before they became one-time income and categories. */
@@ -317,6 +331,8 @@ export function readState(value: unknown, backupFormat?: number): NudgeState | n
     const incomes = [...list(saved.incomes, repeating), ...plans.incomes];
     const knownIncome = (id: string) => (incomes.some((i) => i.id === id) ? id : OTHER);
     const known = (id: string) => (categories.some((e) => e.id === id) ? id : OTHER);
+    const history = optional(saved.history, (value) => list(value, (past) => pastMonth(past, known, knownIncome))) ?? [];
+    const inTotal = (item: LogItem, from: Fields) => (format < 6 ? wasReplaced(item, from.onTop === true, history) : from.inTotal === true);
     return {
       setupDone: check(typeof saved.setupDone === "boolean", saved.setupDone as boolean),
       startedOn: saved.startedOn === null ? null : date(saved.startedOn),
@@ -327,22 +343,24 @@ export function readState(value: unknown, backupFormat?: number): NudgeState | n
       incomes,
       goals: list(saved.goals, (g) => ({ id: text(g.id), name: text(g.name), amount: amount(g.amount), date: date(g.date) })),
       categories,
-      log: list(saved.log, (l) => ({
-        id: text(l.id), date: date(l.date), text: text(l.text), amount: signed(l.amount), category: known(text(l.category ?? l.envelope)), // "envelope" before categories
-        ...(l.kind === undefined ? {} : { kind: oneOf(l.kind, ["match", "bill", "saving", "planned", "income"] as const) }),
-        ...(l.unsorted === true ? { unsorted: true as const } : {}),
-        ...(typeof l.source === "string" ? { source: knownIncome(l.source) } : {}),
-        ...(l.historyOnly === true ? { historyOnly: true as const } : {}),
-        ...(l.onTop === true ? { onTop: true as const } : {}),
-        ...(l.byHand === true ? { byHand: true as const } : {}),
-      })),
+      log: list(saved.log, (l) => {
+        const item: LogItem = {
+          id: text(l.id), date: date(l.date), text: text(l.text), amount: signed(l.amount), category: known(text(l.category ?? l.envelope)), // "envelope" before categories
+          ...(l.kind === undefined ? {} : { kind: oneOf(l.kind, ["match", "bill", "saving", "planned", "income"] as const) }),
+          ...(l.unsorted === true ? { unsorted: true as const } : {}),
+          ...(typeof l.source === "string" ? { source: knownIncome(l.source) } : {}),
+          ...(l.historyOnly === true ? { historyOnly: true as const } : {}),
+          ...(l.byHand === true ? { byHand: true as const } : {}),
+        };
+        return inTotal(item, l) ? { ...item, inTotal: true as const } : item;
+      }),
       learned: Object.fromEntries(Object.entries(fields(saved.learned)).map(([word, id]) => [word, known(text(id))])),
       paydays: texts(saved.paydays).map(date),
       dismissed: texts(saved.dismissed),
       week: week(saved.week),
       lastMatch: saved.lastMatch === null ? null : date(saved.lastMatch),
       lastBackup: optional(saved.lastBackup, date),
-      history: optional(saved.history, (value) => list(value, (past) => pastMonth(past, known, knownIncome))) ?? [],
+      history,
       ...(saved.budget === undefined ? {} : { budget: optional(saved.budget, amount) }),
       ...(saved.investGoals === undefined
         ? {}
@@ -363,7 +381,7 @@ export function readState(value: unknown, backupFormat?: number): NudgeState | n
  * FORMAT, teach readState the old one, and add a sample to saved-formats.test.ts.
  */
 export const STORAGE_KEY = "nudge.app.v3";
-const FORMAT = 5;
+const FORMAT = 6;
 /** Earlier formats, newest first: with Coming up items, and with bills and envelopes. Read once and never written, so they're still there if anything goes wrong. */
 export const OLD_KEYS = ["nudge.app.v2", "nudge.app.v1"];
 /** What was saved just before the move to one monthly budget. Written once, in case it's ever needed. */
@@ -422,7 +440,7 @@ export function loadState(store: Store): Loaded {
 // --- Backup file ------------------------------------------------------------
 
 const BACKUP_VERSION = FORMAT;
-const OLD_VERSIONS: unknown[] = [1, 2, 3, 4]; // readState turns what they hold into what it is now
+const OLD_VERSIONS: unknown[] = [1, 2, 3, 4, 5]; // readState turns what they hold into what it is now
 const BACKUP_DAYS = 7;
 
 /** True when the last backup, or setup if there isn't one, was more than a week ago. */

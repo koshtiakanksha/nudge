@@ -2,6 +2,7 @@
 import { activeCategories, isAutomatic, isBudget, usualMonth } from "./categories";
 import { addDays } from "../runway";
 import { monthEnd, monthStart, mondayOf, shortDay } from "./dates";
+import { monthOf, typedFor } from "./history";
 import { add, exactMoney } from "./money";
 import type { Category, LogItem, NudgeState } from "./state";
 
@@ -22,6 +23,9 @@ const total = (items: LogItem[]) => add(...items.map((l) => l.amount));
 /** Everyday spending in a category between two days, both included. */
 const usedIn = (state: NudgeState, id: string, from: string, to: string) =>
   total(state.log.filter((l) => l.category === id && (l.kind === undefined || l.kind === "match") && l.date >= from && l.date <= to));
+
+/** The month so far, with any whole-month total. A total has no days, so it can't be put in a week. */
+const usedThisMonth = (state: NudgeState, id: string, today: string) => add(usedIn(state, id, monthStart(today), today), typedFor(state, monthOf(today), id));
 
 /** This month's payments of a bill. One that was renamed still counts if it's the only bill in its category. */
 function paidThisMonth(state: NudgeState, bill: Category, today: string): LogItem[] {
@@ -46,7 +50,7 @@ export interface BudgetRow {
 
 function limitRow(state: NudgeState, category: Category, today: string): BudgetRow {
   const weekly = isWeekly(category);
-  const used = usedIn(state, category.id, weekly ? mondayOf(today) : monthStart(today), today);
+  const used = weekly ? usedIn(state, category.id, mondayOf(today), today) : usedThisMonth(state, category.id, today);
   const left = add(category.amount, -used);
   const period = weekly ? "week" : "month";
   return {
@@ -82,6 +86,8 @@ export interface Budgets {
   used: number;
   /** Weekly limits count as a month's worth: 52 weeks over 12 months. */
   of: number;
+  /** A whole-month total is in the sum above, but not in its weekly bar. */
+  typedWeekly: boolean;
 }
 
 /** Null when no category has a limit. */
@@ -91,8 +97,9 @@ export function budgets(state: NudgeState, today: string): Budgets | null {
   const fixed = bills(state);
   return {
     rows: [...limits.map((c) => limitRow(state, c, today)), ...fixed.map((b) => billRow(state, b, today))],
-    used: add(...limits.map((c) => usedIn(state, c.id, monthStart(today), today)), ...fixed.map((b) => total(paidThisMonth(state, b, today)))),
+    used: add(...limits.map((c) => usedThisMonth(state, c.id, today)), ...fixed.map((b) => total(paidThisMonth(state, b, today)))),
     of: usualMonth(state).spent,
+    typedWeekly: limits.some((c) => isWeekly(c) && typedFor(state, monthOf(today), c.id) > 0),
   };
 }
 

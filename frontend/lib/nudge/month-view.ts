@@ -12,12 +12,6 @@ import { isEveryday, OTHER, type LogItem, type NudgeState } from "./state";
 export const shortMonth = (month: string) => monthName(month).split(" ")[0];
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** Percent of income kept, or null without any. Rounded down, so it's never flattering. */
-export function keptShare({ earned, saved }: Pick<MonthSpending, "earned" | "saved">): number | null {
-  if (!earned || earned <= 0 || saved === null) return null;
-  return Math.min(100, Math.floor((saved / earned) * 100 + 1e-9));
-}
-
 // --- Entries --------------------------------------------------------------------
 
 /** Added by Nudge itself: a repeat, or the gap found by a bank match. */
@@ -33,7 +27,7 @@ export function entryText(state: NudgeState, item: LogItem): EntryText {
   const income = state.incomes.find((i) => i.id === item.source)?.name;
   const under = item.unsorted ? "To sort" : item.kind === "planned" ? "Goal" : item.kind === "income" ? income ?? "Income" : category;
   const title = item.text === UNNAMED ? (item.unsorted ? "Purchase" : category) : capital(item.text);
-  const parts = [under === title ? null : under, addedItself(item) && item.kind !== "match" ? "Added by itself" : null];
+  const parts = [under === title ? null : under, addedItself(item) && item.kind !== "match" ? "Added by itself" : null, item.inTotal ? "Already in the total" : null];
   return { title, note: parts.filter(Boolean).join(" · ") };
 }
 
@@ -63,8 +57,6 @@ export interface Part {
   id: string;
   name: string;
   amount: number;
-  /** Percent of what was spent. */
-  share: number;
   /** The categories in it. More than one for everything else. */
   ids: string[];
 }
@@ -80,8 +72,7 @@ export function partsOf(state: NudgeState, { byCategory, goals }: Pick<MonthSpen
   const top = named.slice(0, NAMED);
   const rest = spent.filter((part) => !top.includes(part));
   if (rest.length > 0) top.push({ id: OTHER, name: rest.length === 1 ? rest[0].name : "Everything else", amount: add(...rest.map((p) => p.amount)), ids: rest.flatMap((p) => p.ids) });
-  const total = add(...top.map((p) => p.amount));
-  return top.map((part) => ({ ...part, share: Math.round((part.amount / total) * 100) }));
+  return top;
 }
 
 export const whereItWent = (state: NudgeState, month: string): Part[] => partsOf(state, monthSpending(state, month));
@@ -97,7 +88,7 @@ function comparedWithLast(state: NudgeState, month: string, today: string): stri
   const before = monthSpending(state, last);
   if (!before.source) return null;
   const now = monthOf(today) === month;
-  if (now && before.source === "typed") return null; // only the whole month is known
+  if (now && (before.source === "typed" || monthSpending(state, month).source === "typed")) return null; // a total has no days
   const paidBy = (from: string, to: string) => monthSpending({ ...state, log: state.log.filter((l) => l.date >= from && l.date <= to) }, monthOf(from)).spent;
   const lastDay = [`${last}-${today.slice(8)}`, monthEnd(`${last}-01`)].sort()[0];
   const spent = now ? paidBy(monthStart(today), today) : monthSpending(state, month).spent;
@@ -130,7 +121,7 @@ export function notes(state: NudgeState, month: string, today: string): Note[] {
     compared ? { text: compared } : null,
     ...pick("weekend", "payday"),
     often ? { text: `${often.name}: ${often.times} times, ${money(often.total)} in total.` } : null,
-    top ? { text: `${top.name} was the biggest part of it: ${money(top.amount)}, or ${top.share}% of spending.` } : null,
+    top ? { text: `${top.name} was the biggest part of it: ${money(top.amount)}.` } : null,
     big ? biggestNote(big) : null,
   ];
   return list.filter((note): note is Note => note !== null).slice(0, NOTES);
@@ -192,20 +183,19 @@ export interface RecapCard {
 export function recap(state: NudgeState, month: string): RecapCard[] {
   const view = monthSpending(state, month);
   const name = shortMonth(month);
-  const share = keptShare(view);
-  const kept: RecapCard =
+  const ended: RecapCard =
     view.saved === null || view.earned === null || view.earned <= 0
-      ? { title: `In ${name} you spent`, amount: view.spent, note: "Add what came in to see how much you kept." }
+      ? { title: `In ${name} you spent`, amount: view.spent, note: "Add what came in to see what was left over." }
       : view.saved < 0
-        ? { title: `In ${name} you went over by`, amount: -view.saved, note: `${exactMoney(view.earned)} came in, and more than that went out.` }
-        : { title: `In ${name} you kept`, amount: view.saved, note: `${share}% of the ${exactMoney(view.earned)} that came in.` };
+        ? { title: `Short in ${name}`, amount: -view.saved, note: `${exactMoney(view.earned)} came in, and more than that went out.` }
+        : { title: `Left over in ${name}`, amount: view.saved, note: `${exactMoney(view.earned)} came in.` };
 
   const parts = whereItWent(state, month);
   const before = monthSpending(state, addMonths(month, -1));
   const change = add(view.spent, -before.spent);
-  const compared = !before.source ? "" : Math.abs(change) < 1 ? ` You spent about the same as the month before.` : ` In all, you spent ${money(Math.abs(change))} ${change < 0 ? "less" : "more"} than the month before.`;
+  const compared = !before.source ? "" : Math.abs(change) < 1 ? ` That's about the same as the month before.` : ` That's ${money(Math.abs(change))} ${change < 0 ? "less" : "more"} than the month before.`;
   const went: RecapCard = parts[0]
-    ? { title: `Most went to ${parts[0].name}`, amount: parts[0].amount, note: `${parts[0].share}% of what you spent.${compared}` }
+    ? { title: `Most went to ${parts[0].name}`, amount: parts[0].amount, note: `You spent ${exactMoney(view.spent)} in all.${compared}` }
     : { title: "You spent", amount: 0, note: `Nothing logged as spent.${compared}` };
 
   const { goal, waiting, left } = investing(state, month);
@@ -215,5 +205,5 @@ export function recap(state: NudgeState, month: string): RecapCard[] {
     amount: view.invested,
     note: skipped > 0 ? `${exactMoney(skipped)} of your goal is waiting to invest.` : goal > 0 ? "You reached your goal." : state.investGoals?.some((g) => g.amount > 0) ? "Your invest goal started after this month." : "Set a monthly invest goal in Settings to build on it.",
   };
-  return [kept, went, invested];
+  return [ended, went, invested];
 }

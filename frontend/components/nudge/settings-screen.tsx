@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { bankMoney, changeStore, editPlan, finishSetup, forgetStore, setBankMoney, setCardOwed, setInvestGoal } from "@/lib/nudge/actions";
+import { bankMoney, changeStore, editPlan, finishSetup, forgetStore, saveCategory, setBankMoney, setCardOwed, setInvestGoal } from "@/lib/nudge/actions";
 import { activeCategories, activeIncomes, isAutomatic, loggable, usualMonth } from "@/lib/nudge/categories";
 import { hasLimits } from "@/lib/nudge/budgets";
 import { isDate, shortDay } from "@/lib/nudge/dates";
@@ -13,7 +13,7 @@ import { blankState, deleteOldCopy, type NudgeState } from "@/lib/nudge/state";
 import { addDays } from "@/lib/runway";
 import { ExportButton, ImportButton } from "./backup";
 import { BankMatch } from "./bank-match";
-import { BudgetSettings } from "./budgets";
+import { BudgetSettings, LimitQuestion } from "./budgets";
 import { Categories } from "./categories";
 import { Goals } from "./goals";
 import { HomeScreenGuide } from "./home-screen-guide";
@@ -30,16 +30,22 @@ interface Props extends ListProps {
   onMonth: (month: string) => void;
 }
 
-/** The first screen: only what the forecast can't do without. */
+/** The first screen: only what the forecast can't do without. Then one optional question. */
 export function Welcome({ state, today, update, replace, say, onDone }: Omit<Props, "canSave" | "onMonth"> & { onDone: () => void }) {
   // $0 is a real balance, so blank only means "not entered yet".
   const [entered, setEntered] = useState(bankMoney(state) !== 0);
   const [missing, setMissing] = useState(false);
+  const [asking, setAsking] = useState(false);
   const start = () => {
     if (!entered) return setMissing(true);
-    update(finishSetup);
+    setAsking(true);
+    window.scrollTo(0, 0);
+  };
+  const finish = (limits: Record<string, number>) => {
+    update((s, day) => finishSetup(s.categories.reduce((next, c) => (limits[c.id] ? saveCategory(next, { ...c, amount: limits[c.id] }, day) : next), s), day));
     onDone();
   };
+  if (asking) return <LimitQuestion state={state} onDone={finish} />;
   return (
     <>
       <h1 className="mt-6 font-display text-4xl leading-tight">See what you keep each month.</h1>
@@ -143,7 +149,7 @@ export function SettingsScreen({ state, today, canSave, update, replace, say, on
           <Goals {...lists} />
         </Section>
         <Section title="Past months" value={String(state.history.length)}>
-          <p className="text-sm text-slate">Type one total for each category instead of every entry. It&apos;s for looking back, so your balance stays the same.</p>
+          <p className="text-sm text-slate">Type one total for each category instead of every entry. They add to any entries the month has.</p>
           <ul className="my-2 divide-y divide-line">
             {[...state.history].reverse().map(({ month }) => (
               <li key={month}>
@@ -153,7 +159,7 @@ export function SettingsScreen({ state, today, canSave, update, replace, say, on
               </li>
             ))}
           </ul>
-          {next && <Button onClick={() => onMonth(next)}>Add a whole month</Button>}
+          {next && <Button onClick={() => onMonth(next)}>Add whole month</Button>}
         </Section>
         {names > 0 && (
           <Section title="Remembered stores" value={String(names)}>

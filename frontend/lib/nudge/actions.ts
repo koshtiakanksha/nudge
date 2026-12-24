@@ -2,9 +2,9 @@
 import { affectsPlan, kindIn, withKind } from "./categories";
 import { add } from "./money";
 import { learn, nameToLearn, type Purchase } from "./quick-add";
-import { deletePastMonth, monthOf } from "./history";
+import { bankEffect, monthOf } from "./history";
 import { catchUp, finished } from "./schedule";
-import { isEveryday, newId, OTHER, type Category, type Goal, type LogItem, type NudgeState, type RepeatingItem } from "./state";
+import { isEveryday, newId, OTHER, type Category, type Goal, type LogItem, type NudgeState, type PastMonth, type RepeatingItem } from "./state";
 import { replanWeek } from "./week";
 
 const findCategory = (state: NudgeState, id: string) => state.categories.find((c) => c.id === id);
@@ -127,24 +127,40 @@ export const canMove = (item: LogItem) => isEveryday(item) || item.kind === "sav
 /** Every entry in a month and any totals typed for it. Entries that changed the balance change it back. */
 export function deleteMonth(state: NudgeState, month: string, today: string): NudgeState {
   const entries = state.log.filter((l) => monthOf(l.date) === month);
-  return deletePastMonth(entries.reduce((next, l) => deleteLogItem(next, l.id, today), state), month);
+  return deletePastMonth(entries.reduce((next, l) => deleteLogItem(next, l.id, today), state), month, today);
 }
 
-/** What's marked on an item because of its date: from before setup, or in a month whose totals were typed in. */
+/** Puts a month's totals in place of any typed before, and moves the bank balance by the difference. */
+function setPastMonth(state: NudgeState, month: string, past: PastMonth | null, today: string): NudgeState {
+  const before = state.history.find((p) => p.month === month);
+  const moved = add(bankEffect(past ?? undefined), -bankEffect(before));
+  const history = [...state.history.filter((p) => p !== before), ...(past ? [past] : [])].sort((a, b) => a.month.localeCompare(b.month));
+  const next = { ...state, history, balance: add(state.balance, moved) };
+  return moved === 0 ? next : replanWeek(next, today);
+}
+
+/** One total for each category in a month, added to its entries. `inBank` if the balance doesn't include them yet. */
+export const savePastMonth = (state: NudgeState, { inBank, ...past }: Omit<PastMonth, "inBank"> & { inBank?: boolean }, today: string) =>
+  setPastMonth(state, past.month, { ...past, ...(inBank ? { inBank: true as const } : {}) }, today);
+
+/** Takes the totals away. Entries that were part of them count again. */
+export const deletePastMonth = (state: NudgeState, month: string, today: string): NudgeState =>
+  setPastMonth({ ...state, log: state.log.map((l) => (l.inTotal && monthOf(l.date) === month ? counted(l) : l)) }, month, null, today);
+
+const counted = ({ inTotal: _, ...item }: LogItem): LogItem => item;
+
+/** What's marked on an item because of its date: that it's from before setup. */
 export function marked(state: NudgeState, item: LogItem): LogItem {
-  const { historyOnly: _before, onTop: _typed, ...rest } = item;
-  return {
-    ...rest,
-    ...(state.startedOn && item.date < state.startedOn ? { historyOnly: true as const } : {}),
-    ...(state.history.some((past) => past.month === item.date.slice(0, 7)) ? { onTop: true as const } : {}),
-  };
+  const { historyOnly: _before, ...rest } = item;
+  return { ...rest, ...(state.startedOn && item.date < state.startedOn ? { historyOnly: true as const } : {}) };
 }
 
 /** Moving an item to another month, or across the day setup finished, can change how it counts. */
 function redated(state: NudgeState, item: LogItem, date: string): LogItem {
   const start = state.startedOn;
   const crossed = !!start && item.date < start !== date < start;
-  return crossed || item.date.slice(0, 7) !== date.slice(0, 7) ? { ...marked(state, { ...item, date }), ...(item.historyOnly && !crossed ? { historyOnly: true as const } : {}) } : item;
+  const kept = monthOf(item.date) === monthOf(date) ? item : counted(item);
+  return crossed ? marked(state, { ...kept, date }) : kept;
 }
 
 /**

@@ -8,7 +8,7 @@ import { AddScreen, type Draft } from "./add-screen";
 import { ArrivingNumbers, TestCopyNotice } from "./address";
 import { ImportButton } from "./backup";
 import { InsightsScreen } from "./insights-screen";
-import { MonthScreen, type MonthTab } from "./month-screen";
+import { MonthScreen } from "./month-screen";
 import { SettingsScreen, Welcome } from "./settings-screen";
 import { Button, Card } from "./ui";
 import { useNudge, type Say } from "./use-nudge";
@@ -49,7 +49,8 @@ export function NudgeApp() {
   undoLast.current = undoable;
   const [screen, open] = useScreen();
   const [chosenMonth, setMonth] = useState<string | null>(null);
-  const [tab, setTab] = useState<MonthTab>("entries");
+  /** The month is being filled in as one total for each category. */
+  const [whole, setWhole] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const ready = view?.status === "ready";
   const started = ready && view.state.setupDone;
@@ -63,7 +64,7 @@ export function NudgeApp() {
   /** Back to the current month and its entries. */
   const home = () => {
     setMonth(null);
-    setTab("entries");
+    setWhole(false);
   };
   const link = (id: Screen, label: string) => (
     <a href={`#${id}`} onClick={() => id === "month" && home()} aria-current={screen === id ? "page" : undefined} className={cn("flex h-14 flex-1 items-center justify-center text-sm", screen === id ? "font-medium text-ink" : "text-slate")}>
@@ -124,8 +125,8 @@ export function NudgeApp() {
               {...lists}
               month={month}
               setMonth={setMonth}
-              tab={tab}
-              setTab={setTab}
+              whole={whole}
+              setWhole={setWhole}
               onAdd={(start) => {
                 setDraft(start);
                 open("add");
@@ -139,12 +140,12 @@ export function NudgeApp() {
               draft={draft}
               onSaved={(saved) => {
                 setMonth(saved);
-                setTab("entries");
+                setWhole(false);
                 open("month");
               }}
             />
           )}
-          {started && lists && screen === "insights" && <InsightsScreen {...lists} month={month} setMonth={setMonth} onEntries={() => (setTab("entries"), open("month"))} />}
+          {started && lists && screen === "insights" && <InsightsScreen {...lists} month={month} setMonth={setMonth} onEntries={() => (setWhole(false), open("month"))} />}
           {started && lists && screen === "settings" && (
             <SettingsScreen
               {...lists}
@@ -152,7 +153,7 @@ export function NudgeApp() {
               replace={replace}
               onMonth={(past) => {
                 setMonth(past);
-                setTab("totals");
+                setWhole(true);
                 open("month");
               }}
             />

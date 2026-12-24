@@ -3,23 +3,23 @@
 **See what you keep each month.**
 
 Nudge is a money tracker for students. Add what comes in, what you spend and
-what you invest, and it shows how much of your income you kept. No account,
+what you invest, and it shows what's in your bank and what's left over. No account,
 no bank login, no uploads.
 
 **[Open Nudge](https://nudge-three-eta.vercel.app)** · [Just a quick answer](https://nudge-three-eta.vercel.app/quick)
 
 ## The student app
 
-- **This month:** the share of income you kept, what came in, was spent and
-  invested, a bar for each budget, and every entry by day. Arrows go back to earlier months. On the
-  1st, three cards sum up the month before.
+- **This month:** what's in your bank, what came in, went out and was
+  invested, what's left over, a bar for each spending limit, and every entry
+  by day. Arrows go back to earlier months. "Add whole month" takes one total
+  for each category instead. On the 1st, three cards sum up the month before.
 - **Add:** spent, in or invest. It picks the category from your past entries,
   or from about 200 US stores it knows. Any past date works, and an entry can
-  repeat weekly, every 2 weeks or monthly. For an older month you can
-  also type one total for each category.
-- **Insights:** a month or a year on one page: what you kept, your savings
-  rate, where the money went and how that changed, top places, the days you
-  spend most, investing, and a forecast with one tip.
+  repeat weekly, every 2 weeks or monthly.
+- **Insights:** a month or a year on one page: what's left over, where the
+  money went and how that changed, top places, the days you spend most,
+  investing, and a forecast with one tip. Parts with nothing to show stay hidden.
 - **Settings:** optional weekly or monthly limits for each category, an invest
   goal, balance and card,
   repeats, categories, things you're saving up for, a check against your real
@@ -41,8 +41,12 @@ every version saved it, so an update can't lose any.
 
 ### How the numbers work
 
-- **Kept** is income minus spending and investments. Money put into savings
-  counts as kept.
+- **In your bank** is your starting balance plus every entry since setup.
+- **Left over** is income minus spending and investments. Money put into
+  savings counts as left over.
+- **Whole-month totals** are added to a month's entries. They change your bank
+  balance too, unless the month is from before setup. For the month you set up
+  in, Nudge asks.
 - **Waiting to invest:** what you don't invest of your monthly goal carries
   over. It's set aside in the forecast, and new investments pay it off first.
 - **Dates before you started** only count when looking back, because your

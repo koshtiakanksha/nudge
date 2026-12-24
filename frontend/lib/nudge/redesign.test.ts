@@ -1,13 +1,13 @@
 /** Invest goal, entries for any date, the move to one budget, and what the screens say. */
 import { describe, expect, it } from "vitest";
-import { deleteLogItem, deleteMonth, editLogItem, setBudget, setInvestGoal } from "./actions";
+import { deleteLogItem, deleteMonth, editLogItem, savePastMonth, setBudget, setInvestGoal } from "./actions";
 import { addEntry, choices, dateProblem, suggest, type Entry } from "./entry";
 import { outlook } from "./dashboard";
 import { bought, stateWith, WED } from "./fixtures";
 import { budgetPerWeek, paceKnown, usualPerWeek } from "./forecast";
-import { monthSpending, savePastMonth } from "./history";
+import { monthSpending } from "./history";
 import { investing } from "./invest";
-import { entriesByDay, entryText, keptShare, notes, recap, recapDue, streak, whereItWent, yearBars } from "./month-view";
+import { entriesByDay, entryText, notes, recap, recapDue, streak, whereItWent, yearBars } from "./month-view";
 import { catchUp, makeBill, makeRepeating, upcoming } from "./schedule";
 import { loadState, readState, SAFE_COPY, saveState, STORAGE_KEY, type NudgeState } from "./state";
 import { upgrade } from "./upgrade";
@@ -20,7 +20,7 @@ const state = (changes: Partial<NudgeState> = {}): NudgeState => {
 };
 const forecastLine = (s: NudgeState, today: string) => {
   const found = outlook(s, today);
-  return found.forecast ? `${found.label} ${found.value}` : found.text;
+  return !found ? null : found.forecast ? `${found.label} ${found.value}` : found.text;
 };
 const entry = (changes: Partial<Entry>): Entry => ({ segment: "spent", amount: 10, name: "", category: "groc", date: WED, repeat: "never", ...changes });
 const added = (before: NudgeState, changes: Partial<Entry>, today = WED) => {
@@ -95,11 +95,11 @@ describe("adding", () => {
     expect(fixed.balance).toBe(2990);
     expect(editLogItem(fixed, item.id, { ...item, date: "2025-03-09" }, WED).balance).toBe(3000);
   });
-  it("adds to a month whose totals were typed in, until they're typed again", () => {
+  it("adds to a month whose totals were typed in, also when they're typed again", () => {
     const typed = state({ history: [{ month: "2026-11", totals: { groc: 200 } }], log: [bought("2026-11-02", "older", 7, "groc")] });
     const { next } = added(typed, { date: "2026-11-20" });
-    expect(monthSpending(next, "2026-11").spent).toBe(210);
-    expect(monthSpending(savePastMonth(next, "2026-11", { groc: 215 }), "2026-11").spent).toBe(215);
+    expect(monthSpending(next, "2026-11").spent).toBe(217);
+    expect(monthSpending(savePastMonth(next, { month: "2026-11", totals: { groc: 215 } }, WED), "2026-11").spent).toBe(232);
   });
   it("logs money in from an income, and money back into its category", () => {
     const pay = added(state(), { segment: "in", category: "pay", amount: 400 });
@@ -197,7 +197,7 @@ describe("pace", () => {
   });
   it("waits for two weeks of entries without a budget", () => {
     expect(paceKnown(state(), WED)).toBe(false);
-    expect(forecastLine(state(), WED)).toMatch(/^Set a budget/);
+    expect(forecastLine(state(), WED)).toBeNull();
     const log = [bought("2026-12-24", "shoes", 100), bought(WED, "food", 100)];
     expect(usualPerWeek(state({ log }), WED)).toBe(100);
     expect(forecastLine(state({ log }), WED)).toMatch(/^By May 15, at this pace: \$[\d,]+$/);
@@ -211,12 +211,6 @@ describe("pace", () => {
 });
 
 describe("the month", () => {
-  it("says what share was kept", () => {
-    expect(keptShare({ earned: 1200, saved: 340 })).toBe(28);
-    expect(keptShare({ earned: 100, saved: -5 })).toBe(-5);
-    expect(keptShare({ earned: 0, saved: -5 })).toBeNull();
-    expect(keptShare({ earned: null, saved: null })).toBeNull();
-  });
   it("groups entries by day, newest first", () => {
     const log = [bought(WED, "coffee", 5), bought("2027-01-05", "tacos", 9), bought(WED, "bus", 2), bought("2027-01-02", "older", 4), bought("2026-12-30", "last year", 1)];
     expect(entriesByDay(state({ log }), "2027-01", WED).map((d) => [d.label, ...d.items.map((l) => l.text)])).toEqual([["Today", "bus", "coffee"], ["Yesterday", "tacos"], ["Saturday, Jan 2", "older"]]);
@@ -275,13 +269,13 @@ it("deletes everything in one month, and gives the balance back only what it too
 
 it("a whole past month counts like entries everywhere, without touching the balance or plan", () => {
   const before = state();
-  const next = savePastMonth(before, "2026-11", { groc: 240, eat: 60, inv: 100 }, { pay: 1000 });
+  const next = savePastMonth(before, { month: "2026-11", totals: { groc: 240, eat: 60, inv: 100 }, income: { pay: 1000 } }, WED);
   expect({ ...next, history: [] }).toEqual(before);
   expect(monthSpending(next, "2026-11")).toMatchObject({ earned: 1000, spent: 300, invested: 100, saved: 600 });
-  expect(whereItWent(next, "2026-11").map((p) => [p.name, p.share])).toEqual([["Groceries", 80], ["Eating out", 20]]);
+  expect(whereItWent(next, "2026-11").map((p) => [p.name, p.amount])).toEqual([["Groceries", 240], ["Eating out", 60]]);
   expect(yearBars(next, "2026", WED).months[10]).toMatchObject({ earned: 1000, spent: 300, empty: false });
-  expect(notes(next, "2026-11", WED)[0].text).toBe("Groceries was the biggest part of it: $240, or 80% of spending.");
-  const edited = savePastMonth(next, "2026-11", { groc: 200 }, { pay: 1000 });
+  expect(notes(next, "2026-11", WED)[0].text).toBe("Groceries was the biggest part of it: $240.");
+  const edited = savePastMonth(next, { month: "2026-11", totals: { groc: 200 }, income: { pay: 1000 } }, WED);
   expect(edited.history).toHaveLength(1);
   expect(monthSpending(edited, "2026-11")).toMatchObject({ spent: 200, saved: 800 });
   expect(edited.balance).toBe(before.balance);
@@ -299,10 +293,11 @@ describe("recap", () => {
   });
   it("has three cards", () => {
     expect(recap(s, "2026-12")).toEqual([
-      { title: "In December you kept", amount: 710, note: "71% of the $1,000 that came in." },
-      { title: "Most went to Groceries", amount: 200, note: "80% of what you spent." },
+      { title: "Left over in December", amount: 710, note: "$1,000 came in." },
+      { title: "Most went to Groceries", amount: 200, note: "You spent $250 in all." },
       { title: "You invested", amount: 40, note: "$60 of your goal is waiting to invest." },
     ]);
     expect(recap(state({ log: log.slice(1) }), "2026-12")[0]).toMatchObject({ title: "In December you spent", amount: 250 });
+    expect(recap(state({ log: [...log, bought("2026-12-30", "laptop", 900, "shop")] }), "2026-12")[0]).toMatchObject({ title: "Short in December", amount: 190 });
   });
 });

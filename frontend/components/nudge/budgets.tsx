@@ -1,13 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import { cn } from "@/lib/format";
 import { saveCategory, setBudget } from "@/lib/nudge/actions";
 import { billsIn, budgetable, budgets, hasLimits } from "@/lib/nudge/budgets";
 import { usualMonth } from "@/lib/nudge/categories";
 import { exactMoney } from "@/lib/nudge/money";
 import type { NudgeState } from "@/lib/nudge/state";
+import { parseMoney } from "@/lib/student-plan";
 import type { ListProps } from "./repeats";
-import { Heading, Meter, PER_TEXT, SavedAmount, SelectField } from "./ui";
+import { AMOUNT_ERROR, Button, Heading, Meter, PER_TEXT, SavedAmount, SelectField, TextField } from "./ui";
 
 /** One bar for each limit, then the bills. Nothing without limits. */
 export function BudgetBars({ state, today }: { state: NudgeState; today: string }) {
@@ -31,7 +33,38 @@ export function BudgetBars({ state, today }: { state: NudgeState; today: string 
       <p className="mt-6 border-t border-line pt-4">
         All budgets this month: <span className="tabular-nums">{exactMoney(found.used)}</span> of <span className="tabular-nums">{exactMoney(found.of)}</span>
       </p>
+      {found.typedWeekly && <p className="mt-1 text-sm text-slate">Whole-month totals count here, but not in the weekly bars.</p>}
     </section>
+  );
+}
+
+/** Asked once, at the end of setup. Every amount is optional. */
+export function LimitQuestion({ state, onDone }: { state: NudgeState; onDone: (limits: Record<string, number>) => void }) {
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [tried, setTried] = useState(false);
+  const amount = (id: string) => (typed[id]?.trim() ? parseMoney(typed[id]) : 0);
+  const list = budgetable(state);
+  const save = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (list.some(({ id }) => amount(id) === null)) return setTried(true);
+    onDone(Object.fromEntries(list.map(({ id }) => [id, amount(id)!] as const).filter(([, value]) => value > 0)));
+  };
+  return (
+    <form onSubmit={save} noValidate aria-label="Spending limits">
+      <h1 className="mt-6 font-display text-4xl leading-tight">Want spending limits?</h1>
+      <p className="mt-3 text-slate">The most you want to spend on each in a month. Fill in any you like, or none. You can change them in Settings.</p>
+      <div className="mt-8 grid grid-cols-2 gap-3">
+        {list.map(({ id, name }) => (
+          <TextField key={id} label={name} inputMode="decimal" maxLength={14} placeholder="No limit" value={typed[id] ?? ""} error={tried && amount(id) === null ? AMOUNT_ERROR : null} onChange={(value) => setTyped({ ...typed, [id]: value })} />
+        ))}
+      </div>
+      <Button primary type="submit" className="mt-6 w-full">
+        Save limits
+      </Button>
+      <Button className="mt-3 w-full" onClick={() => onDone({})}>
+        No limits
+      </Button>
+    </form>
   );
 }
 

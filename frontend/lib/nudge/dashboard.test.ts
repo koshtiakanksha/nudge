@@ -26,6 +26,8 @@ describe("comparing", () => {
     const s = state({ log: [bought(WED, "c", 45)], history: [{ month: "2026-12", totals: { groc: 300 } }] });
     expect(compare(s, "2027-01", WED)).toBeNull();
     expect(compare(s, "2027-01", "2027-02-01")).toMatchObject({ before: { spent: 300 } });
+    const typedNow = state({ log: [bought("2026-12-02", "a", 30)], history: [{ month: "2027-01", totals: { groc: 300 } }] });
+    expect(compare(typedNow, "2027-01", WED)).toBeNull();
   });
   it("only sets a year against months that both years have", () => {
     const history = ["2025-03", "2026-03", "2026-04"].map((month, i) => ({ month, totals: { groc: 100 * (i + 1) } }));
@@ -34,36 +36,37 @@ describe("comparing", () => {
   });
 });
 
+const card = (s: NudgeState, name: string, period: string, today = WED) => cardsOf(s, period, today).find((c) => c.name === name);
+
 describe("the cards", () => {
   const log = [pay("2026-12-01", 1000), bought("2026-12-02", "a", 400), pay("2027-01-02", 1000), bought("2027-01-03", "b", 300), put("2027-01-04", 100)];
-  it("say what was kept and how that changed", () => {
-    expect(cardsOf(state({ log }), "2027-01").kept).toEqual({ value: "$600", note: "About the same as by Dec 6" });
-    expect(cardsOf(state({ log: [...log, bought(WED, "c", 50)] }), "2027-01").kept).toEqual({ value: "$550", note: "$50 less than by Dec 6", tone: "bad" });
-    expect(cardsOf(state({ log: [bought(WED, "c", 50)] }), "2027-01").kept).toEqual({ value: null, note: "Add what came in to see this." });
+  it("say what's left over and how that changed", () => {
+    expect(card(state({ log }), "Left over", "2027-01")).toEqual({ name: "Left over", value: "$600", note: "About the same as by Dec 6" });
+    expect(card(state({ log: [...log, bought(WED, "c", 50)] }), "Left over", "2027-01")).toEqual({ name: "Left over", value: "$550", note: "$50 less than by Dec 6", tone: "bad" });
   });
-  it("call a month the best only once it's over", () => {
-    const more = state({ log: [...log, pay("2027-01-05", 1000)] }); // 80% kept against 60%
-    expect(cardsOf(more, "2027-01").rate).toEqual({ value: "80%", note: "Above your best, 60% in December 2026", tone: "good" });
-    expect(cardsOf(more, "2027-01", "2027-02-03").rate).toEqual({ value: "80%", note: "Your best month yet", tone: "good" });
-    expect(cardsOf(more, "2026-12", "2027-02-03").rate).toEqual({ value: "60%", note: "Best: 80% in January 2027" });
-    expect(cardsOf(more, "2026").rate).toEqual({ value: "60%", note: "Best: 60% in December" });
-    expect(cardsOf(state({ log: log.slice(0, 2) }), "2026-12").rate.note).toBe("of income kept");
+  it("say how much is missing, never a negative amount", () => {
+    const short = state({ log: [...log, bought(WED, "c", 650)] });
+    expect(cardsOf(short, "2027-01")[0]).toEqual({ name: "Short", value: "$50", note: "$650 worse than by Dec 6", tone: "bad" });
+    expect(JSON.stringify(cardsOf(short, "2027-01"))).not.toMatch(/-\$|%/);
   });
   it("average spending over the days that have happened", () => {
-    expect(cardsOf(state({ log }), "2027-01").spent).toEqual({ value: "$300", note: "$50 a day on average" }); // 6 days
-    expect(cardsOf(state({ log: [bought("2026-12-02", "a", 310)] }), "2026-12").spent.note).toBe("$10 a day on average");
-    expect(cardsOf(state({ log: [bought("2026-12-02", "a", 310), bought("2026-11-02", "a", 300)] }), "2026").spent.note).toBe("$10 a day on average"); // 61 days, not 365
+    expect(card(state({ log }), "Spent", "2027-01")).toEqual({ name: "Spent", value: "$300", note: "$50 a day on average" }); // 6 days
+    expect(card(state({ log: [bought("2026-12-02", "a", 310)] }), "Spent", "2026-12")?.note).toBe("$10 a day on average");
+    expect(card(state({ log: [bought("2026-12-02", "a", 310), bought("2026-11-02", "a", 300)] }), "Spent", "2026")?.note).toBe("$10 a day on average"); // 61 days, not 365
   });
   it("say what's waiting to be invested", () => {
     const investGoals = [{ from: "2026-12", amount: 150 }];
-    expect(cardsOf(state({ log, investGoals }), "2027-01").invested).toEqual({ value: "$100", note: "$50 waiting to invest" });
-    expect(cardsOf(state({ log, investGoals }), "2026-12").invested).toEqual({ value: "$0", note: "$150 was waiting after December" });
-    expect(cardsOf(state({ log, investGoals: [{ from: "2027-01", amount: 100 }] }), "2027-01").invested.note).toBe("Goal reached");
-    expect(cardsOf(state({ log, investGoals: [{ from: "2027-01", amount: 130 }] }), "2027-01").invested.note).toBe("$30 left of this month's goal");
-    expect(cardsOf(state({ log }), "2027-01").invested.note).toBe("No goal set");
+    expect(card(state({ log, investGoals }), "Invested", "2027-01")).toEqual({ name: "Invested", value: "$100", note: "$50 waiting to invest" });
+    expect(card(state({ log, investGoals }), "Invested", "2026-12")).toEqual({ name: "Invested", value: "$0", note: "$150 was waiting after December" });
+    expect(card(state({ log, investGoals: [{ from: "2027-01", amount: 100 }] }), "Invested", "2027-01")?.note).toBe("Goal reached");
+    expect(card(state({ log, investGoals: [{ from: "2027-01", amount: 130 }] }), "Invested", "2027-01")?.note).toBe("$30 left of this month's goal");
+    expect(card(state({ log }), "Invested", "2027-01")?.note).toBeUndefined();
   });
-  it("are blank for a month with nothing in it", () => {
-    expect(cardsOf(state(), "2026-11")).toMatchObject({ kept: { value: null }, rate: { value: null }, spent: { value: null, note: "Nothing added" }, invested: { value: null } });
+  it("are only there with something to say", () => {
+    expect(cardsOf(state(), "2026-11")).toEqual([]);
+    expect(cardsOf(state({ log: [pay(WED, 100)] }), "2027-01").map((c) => c.name)).toEqual(["Left over"]);
+    const history = [{ month: "2026-11", totals: { groc: 300 } }]; // no income typed
+    expect(cardsOf(state({ history }), "2026-11").map((c) => c.name)).toEqual(["Spent"]);
   });
 });
 
@@ -71,7 +74,7 @@ describe("where it went", () => {
   it("has each part's change, also for everything else", () => {
     const month = (m: string, amounts: number[]) => ["groc", "eat", "fun", "shop", "other"].map((id, i) => bought(`${m}-02`, "x", amounts[i], id));
     const s = state({ log: [...month("2026-12", [50, 40, 10, 5, 8]), ...month("2027-01", [40, 60, 10, 7, 2])], categories: [...stateWith({ bills: [] }).categories] });
-    expect(slices(s, "2027-01", compare(s, "2027-01", WED)).map((p) => [p.name, p.change])).toEqual([["Eating out", 50], ["Groceries", -20], ["Fun", 0], ["Shopping", 40], ["Other", -75]]);
+    expect(slices(s, "2027-01", compare(s, "2027-01", WED)).map((p) => [p.name, p.change])).toEqual([["Eating out", 20], ["Groceries", -10], ["Fun", 0], ["Shopping", 2], ["Other", -6]]);
   });
   it("marks what's new, and says nothing without anything to compare", () => {
     const s = state({ log: [bought("2026-12-02", "a", 10, "groc"), bought(WED, "b", 5, "eat")] });
@@ -104,6 +107,18 @@ describe("when you spend", () => {
     expect(rows[0].cells[5]!.label).toBe("Sat, Jan 2: $10");
     expect(rows.every((r) => r.cells.length === 7)).toBe(true);
   });
+  it("really leaves out rent and repeats, also when they're added by hand", () => {
+    const repeat = { ...makeBill("n", "Netflix", 15, "month", "2027-02-01"), into: "fun" };
+    const rent = { ...INVEST, id: "home", name: "Rent", type: "spending" as const };
+    const s = state({
+      bills: [INVEST, rent, repeat],
+      log: [bought("2027-01-01", "Rent", 500, "home", "bill"), bought("2027-01-02", "landlord", 500, "home"), bought("2027-01-03", "January rent", 500, "other"), bought("2027-01-04", "netflix", 15, "fun"), bought("2027-01-05", "tacos", 9)],
+    });
+    const spent = heat(s, "2027-01", WED).flatMap((r) => r.cells).filter((c) => c?.level).map((c) => c!.label);
+    expect(spent).toEqual(["Tue, Jan 5: $9"]);
+    expect(topPlaces(s, "2027-01").map((p) => p.name)).toEqual(["Tacos"]);
+    expect(heat({ ...s, log: s.log.slice(0, 4) }, "2027-01", WED)).toEqual([]);
+  });
   it("is empty without purchases", () => {
     expect(heat(state({ history: [{ month: "2026-12", totals: { groc: 9 } }] }), "2026-12", WED)).toEqual([]);
   });
@@ -116,10 +131,10 @@ describe("when you spend", () => {
   });
   it("isn't fooled by one big purchase or too little to go on", () => {
     const even = Array.from({ length: 28 }, (_, i) => bought(`2026-12-${String(i + 1).padStart(2, "0")}`, "x", 10));
-    expect(bigDay(state({ log: even }), "2026-12", WED)).toBe("No day of the week stands out.");
+    expect(bigDay(state({ log: even }), "2026-12", WED)).toBeNull();
     const once = [bought("2026-12-09", "laptop", 900), ...["01", "03", "04", "05", "06"].map((d) => bought(`2026-12-${d}`, "x", 5))];
-    expect(bigDay(state({ log: once }), "2026-12", WED)).toBe("No day of the week stands out.");
-    expect(bigDay(state({ log: saturdays }), "2026-12", WED)).toMatch(/a few more purchases/);
+    expect(bigDay(state({ log: once }), "2026-12", WED)).toBeNull();
+    expect(bigDay(state({ log: saturdays }), "2026-12", WED)).toBeNull();
   });
 });
 
@@ -135,7 +150,7 @@ describe("investing in a year", () => {
 describe("the forecast's tip", () => {
   const tip = (s: NudgeState) => {
     const found = outlook(s, WED);
-    return found.forecast ? found.tip : null;
+    return found?.forecast ? found.tip : null;
   };
   const amount = (text: string) => Number(text.split("$").at(-1)!.replace(",", ""));
   const log = Array.from({ length: 28 }, (_, i) => new Date(Date.UTC(2027, 0, 6 - i)).toISOString().slice(0, 10)).flatMap((d) => [bought(d, "tacos", 12), bought(d, "walmart", 30, "groc")]);
@@ -144,8 +159,8 @@ describe("the forecast's tip", () => {
     expect(tip(s)).toMatch(/^Cut eating out by \$20\/week → \$[\d,]+$/);
     const found = outlook(s, WED);
     // 130 days to May 15, today included, at $20 a week.
-    expect(amount(tip(s)!) - amount(found.forecast ? found.value : "")).toBeGreaterThanOrEqual(370);
-    expect(amount(tip(s)!) - amount(found.forecast ? found.value : "")).toBeLessThanOrEqual(373);
+    expect(amount(tip(s)!) - amount(found?.forecast ? found.value : "")).toBeGreaterThanOrEqual(370);
+    expect(amount(tip(s)!) - amount(found?.forecast ? found.value : "")).toBeLessThanOrEqual(373);
   });
   it("says how much longer money lasts when it still runs out", () => {
     expect(tip(state({ log, balance: 1500, incomes: [] }))).toMatch(/^Cut eating out by \$20\/week → lasts until \w+ \d+$/);

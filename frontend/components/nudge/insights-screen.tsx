@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { cn } from "@/lib/format";
 import { addDays } from "@/lib/runway";
 import { dismissMonthly, saveCategory } from "@/lib/nudge/actions";
-import { bigDay, cards, compare, heat, isYear, outlook, slices, topPlaces, totalsOf, yearInvesting, type CardText, type Comparison, type Slice } from "@/lib/nudge/dashboard";
+import { bigDay, cards, compare, heat, isYear, outlook, slices, topPlaces, totalsOf, yearInvesting, type Comparison, type Slice } from "@/lib/nudge/dashboard";
 import { shortDay } from "@/lib/nudge/dates";
 import type { Forecast } from "@/lib/nudge/forecast";
 import { addMonths, firstMonth, monthName, monthOf, monthSpending } from "@/lib/nudge/history";
@@ -43,38 +43,29 @@ export function InsightsScreen({ month, setMonth, onEntries, startIn = "month", 
         <Segments label="Show a month or a year" options={VIEWS} value={view} onChange={setView} />
       </div>
       <MonthArrows label={view === "year" ? year : monthName(month)} back={view === "year" ? year > first.slice(0, 4) : month > first} next={view === "year" ? year < now.slice(0, 4) : month < now} move={move} />
-      <Cards {...parts} comparison={comparison} />
-      {empty ? (
-        <p className="mt-10 text-slate">Nothing added for {view === "year" ? year : shortMonth(month)} yet.</p>
-      ) : (
-        <>
-          {view === "year" && (
-            <YearChart
-              {...parts}
-              onPick={(picked) => {
-                setMonth(picked);
-                setView("month");
-                window.scrollTo({ top: 0 });
-              }}
-            />
-          )}
-          <Heading>Where it went</Heading>
-          <WhereItWent key={period} {...parts} comparison={comparison} />
-          {view === "month" && <TextButton onClick={onEntries}>See {shortMonth(month)}&apos;s entries</TextButton>}
-          <Heading>Top places</Heading>
-          <TopPlaces {...parts} />
-          <Heading>When you spend</Heading>
-          <WhenYouSpend key={`days ${period}`} {...parts} />
-        </>
+      {empty ? <p className="text-slate">Nothing added for {view === "year" ? year : monthName(month)}.</p> : <Cards {...parts} comparison={comparison} />}
+      {!empty && view === "year" && (
+        <YearChart
+          {...parts}
+          onPick={(picked) => {
+            setMonth(picked);
+            setView("month");
+            window.scrollTo({ top: 0 });
+          }}
+        />
       )}
-      <Heading>Investing</Heading>
+      <WhereItWent key={period} {...parts} comparison={comparison} />
+      {!empty && view === "month" && <TextButton onClick={onEntries}>See {shortMonth(month)}&apos;s entries</TextButton>}
+      <TopPlaces {...parts} />
+      <WhenYouSpend key={`days ${period}`} {...parts} />
       <Investing {...parts} />
       <Outlook {...parts} />
-      <Heading>Worth knowing</Heading>
       <Notes {...parts} />
     </>
   );
 }
+
+// Each part below shows nothing at all, not even its heading, until it has something to say.
 
 // --- Cards --------------------------------------------------------------------------
 
@@ -82,14 +73,13 @@ const TONE = { good: "text-moss", bad: "text-amber" };
 
 function Cards({ state, today, period, comparison }: PartProps & { comparison: Comparison | null }) {
   const found = useMemo(() => cards(state, period, today, comparison), [state, period, today, comparison]);
-  const list: [string, CardText][] = [["Kept", found.kept], ["Savings rate", found.rate], ["Spent", found.spent], ["Invested", found.invested]];
   return (
     <dl className="-mt-2 grid grid-cols-2 gap-3">
-      {list.map(([name, { value, note, tone }]) => (
-        <Card key={name} className="!p-4">
+      {found.map(({ name, value, note, tone }, i) => (
+        <Card key={name} className={cn("!p-4", i === 0 && found.length % 2 === 1 && "col-span-2")}>
           <dt className="text-sm text-slate">{name}</dt>
-          <dd className="mt-1 font-display text-2xl">{value ?? "–"}</dd>
-          <dd className={cn("mt-1 text-sm leading-snug", tone ? TONE[tone] : "text-slate")}>{note}</dd>
+          <dd className={cn("mt-1 font-display text-2xl", name === "Short" && TONE.bad)}>{value}</dd>
+          {note && <dd className={cn("mt-1 text-sm leading-snug", tone ? TONE[tone] : "text-slate")}>{note}</dd>}
         </Card>
       ))}
     </dl>
@@ -161,11 +151,11 @@ const GAP = 0.6; // of 100 around the ring
 function Change({ change }: { change: Slice["change"] }) {
   if (change === null) return null;
   if (change === "new") return <>new</>;
-  if (change === 0) return <>same</>;
+  if (Math.abs(change) < 1) return <>same</>;
   return (
     <span className={change < 0 ? TONE.good : TONE.bad}>
       {change > 0 ? "+" : "-"}
-      {Math.abs(change).toLocaleString("en-US")}%
+      {money(Math.abs(change))}
     </span>
   );
 }
@@ -175,12 +165,13 @@ function WhereItWent({ state, period, comparison }: PartProps & { comparison: Co
   const [picked, setPicked] = useState<string | null>(null);
   const parts = useMemo(() => slices(state, period, comparison), [state, period, comparison]);
   const spent = useMemo(() => totalsOf(state, period).spent, [state, period]);
-  if (parts.length === 0) return <p className="text-slate">Nothing spent.</p>;
+  if (parts.length === 0) return null;
   const total = parts.reduce((sum, part) => sum + part.amount, 0);
   const shown = parts.find((part) => part.id === picked);
   let at = 0;
   return (
     <>
+      <Heading>Where it went</Heading>
       <div className="relative mx-auto my-6 h-52 w-52">
         <svg viewBox="0 0 100 100" aria-hidden className="settle h-full w-full -rotate-90">
           {parts.map((part, i) => {
@@ -209,7 +200,7 @@ function WhereItWent({ state, period, comparison }: PartProps & { comparison: Co
         </svg>
         <div aria-live="polite" className="pointer-events-none absolute inset-9 flex flex-col items-center justify-center text-center">
           <span className="font-display text-2xl">{money(shown ? shown.amount : spent)}</span>
-          <span className="line-clamp-2 max-w-full break-words text-sm leading-tight text-slate">{shown ? `${shown.name}, ${shown.share < 1 ? "under 1" : shown.share}%` : "spent"}</span>
+          <span className="line-clamp-2 max-w-full break-words text-sm leading-tight text-slate">{shown ? shown.name : "spent"}</span>
         </div>
       </div>
       <ul className="divide-y divide-line border-y border-line">
@@ -220,7 +211,7 @@ function WhereItWent({ state, period, comparison }: PartProps & { comparison: Co
               <span className="min-w-0 flex-1 break-words">{part.name}</span>
               <span className="shrink-0 tabular-nums">{exactMoney(part.amount)}</span>
               {comparison && (
-                <span className="w-14 shrink-0 text-right text-sm tabular-nums text-slate">
+                <span className="w-16 shrink-0 text-right text-sm tabular-nums text-slate">
                   <Change change={part.change} />
                 </span>
               )}
@@ -235,23 +226,24 @@ function WhereItWent({ state, period, comparison }: PartProps & { comparison: Co
 
 // --- Places and days ------------------------------------------------------------------------
 
-const NO_ENTRIES = "This needs single entries. Month totals don't say where or when.";
-
 function TopPlaces({ state, period }: PartProps) {
   const places = useMemo(() => topPlaces(state, period), [state, period]);
-  if (places.length === 0) return <p className="text-slate">{NO_ENTRIES}</p>;
+  if (places.length === 0) return null;
   return (
-    <ol className="divide-y divide-line border-y border-line">
-      {places.map(({ name, amount, visits }) => (
-        <li key={name} className="flex items-baseline gap-4 py-3">
-          <span className="min-w-0 flex-1 break-words">{name}</span>
-          <span className="shrink-0 text-sm text-slate">
-            {visits} {visits === 1 ? "visit" : "visits"}
-          </span>
-          <span className="min-w-16 shrink-0 text-right tabular-nums">{exactMoney(amount)}</span>
-        </li>
-      ))}
-    </ol>
+    <>
+      <Heading>Top places</Heading>
+      <ol className="divide-y divide-line border-y border-line">
+        {places.map(({ name, amount, visits }) => (
+          <li key={name} className="flex items-baseline gap-4 py-3">
+            <span className="min-w-0 flex-1 break-words">{name}</span>
+            <span className="shrink-0 text-sm text-slate">
+              {visits} {visits === 1 ? "visit" : "visits"}
+            </span>
+            <span className="min-w-16 shrink-0 text-right tabular-nums">{exactMoney(amount)}</span>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 
@@ -263,12 +255,13 @@ function WhenYouSpend({ state, today, period }: PartProps) {
   const rows = useMemo(() => heat(state, period, today), [state, period, today]);
   const line = useMemo(() => bigDay(state, period, today), [state, period, today]);
   const [picked, setPicked] = useState<string | null>(null);
-  if (rows.length === 0) return <p className="text-slate">{NO_ENTRIES}</p>;
+  if (rows.length === 0) return null;
   const shown = rows.flatMap((row) => row.cells).find((cell) => cell?.id === picked);
   const named = rows.some((row) => row.name);
   const grid = cn("grid gap-1", named ? "grid-cols-[2rem_repeat(7,minmax(0,1fr))]" : "grid-cols-7");
   return (
     <>
+      <Heading>When you spend</Heading>
       <div className="mx-auto max-w-sm">
         <div aria-hidden className={cn(grid, "mb-1 text-center text-xs text-slate")}>
           {named && <span />}
@@ -297,7 +290,7 @@ function WhenYouSpend({ state, today, period }: PartProps) {
           ))}
         </div>
         <div className="mt-3 flex min-h-5 items-center justify-between gap-3 text-xs text-slate">
-          <span aria-live="polite">{shown ? shown.label : "Rent and other repeats aren't counted."}</span>
+          <span aria-live="polite">{shown ? shown.label : "Rent and repeating payments aren't counted."}</span>
           <span aria-hidden className="flex shrink-0 items-center gap-1">
             Less
             {HEAT.map((color) => (
@@ -307,7 +300,7 @@ function WhenYouSpend({ state, today, period }: PartProps) {
           </span>
         </div>
       </div>
-      <p className="mt-4">{line}</p>
+      {line && <p className="mt-4">{line}</p>}
     </>
   );
 }
@@ -317,8 +310,11 @@ function WhenYouSpend({ state, today, period }: PartProps) {
 function Investing({ state, today, period }: PartProps) {
   const year = period.slice(0, 4);
   const { invested, goal, waiting, since } = useMemo(() => yearInvesting(state, year, today), [state, year, today]);
+  if (invested === 0 && goal === 0 && !waiting) return null;
+  const notes = [goal > 0 && since ? `Your goal started in ${since}.` : null, waiting ? `${exactMoney(waiting)} is waiting to invest.` : null].filter(Boolean).join(" ");
   return (
     <>
+      <Heading>Investing</Heading>
       <p className="flex items-baseline justify-between gap-4">
         <span>In {year}</span>
         <span>
@@ -327,16 +323,14 @@ function Investing({ state, today, period }: PartProps) {
         </span>
       </p>
       {goal > 0 && <Meter used={invested} of={goal} />}
-      <p className="mt-2 text-sm text-slate">
-        {goal > 0 ? (since ? `Your goal started in ${since}. ` : "") : `No goal for ${year}. You can set a monthly one in Settings. `}
-        {waiting !== null && waiting > 0 && `${exactMoney(waiting)} is waiting to invest.`}
-      </p>
+      {notes && <p className="mt-2 text-sm text-slate">{notes}</p>}
     </>
   );
 }
 
 function Outlook({ state, today }: PartProps) {
   const found = useMemo(() => outlook(state, today), [state, today]);
+  if (!found) return null;
   return (
     <Card className="mt-10">
       <h2 className="text-sm font-medium text-slate">Forecast</h2>
@@ -396,28 +390,31 @@ function ForecastLine({ found, today }: { found: Forecast; today: string }) {
 
 function Notes({ state, today, period, update, say }: PartProps) {
   const found = useMemo(() => (isYear(period) ? yearNotes(state, period, today) : notes(state, period, today)), [state, period, today]);
-  if (found.length === 0) return <p className="text-slate">Notes show up here once there are a few entries.</p>;
+  if (found.length === 0) return null;
   return (
-    <ul className="space-y-4">
-      {found.map(({ text, offer }) => (
-        <li key={text} className="break-words leading-relaxed">
-          {text}
-          {offer && (
-            <div className="mt-3 flex gap-3">
-              <Button
-                primary
-                onClick={() => {
-                  update((s, day) => saveCategory(s, offer.category, day));
-                  say(`${offer.category.name} repeats by itself from now on.`, true);
-                }}
-              >
-                Add it
-              </Button>
-              <Button onClick={() => update((s) => dismissMonthly(s, offer.key))}>No</Button>
-            </div>
-          )}
-        </li>
-      ))}
-    </ul>
+    <>
+      <Heading>Worth knowing</Heading>
+      <ul className="space-y-4">
+        {found.map(({ text, offer }) => (
+          <li key={text} className="break-words leading-relaxed">
+            {text}
+            {offer && (
+              <div className="mt-3 flex gap-3">
+                <Button
+                  primary
+                  onClick={() => {
+                    update((s, day) => saveCategory(s, offer.category, day));
+                    say(`${offer.category.name} repeats by itself from now on.`, true);
+                  }}
+                >
+                  Add it
+                </Button>
+                <Button onClick={() => update((s) => dismissMonthly(s, offer.key))}>No</Button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

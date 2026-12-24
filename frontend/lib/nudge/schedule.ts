@@ -119,7 +119,8 @@ function savingToCome(state: NudgeState, today: string, end: string): UpcomingEv
   for (const item of activeCategories(state)) {
     if (!isPutAside(item) || isAutomatic(item) || (item.type === "investing" && state.investGoals)) continue;
     const [start, last] = item.per === "month" ? [monthStart, monthEnd] : [mondayOf, sundayOf];
-    let left = Math.max(0, add(item.amount, -paidInto(state, item.id, start(today), today)));
+    const typed = item.per === "month" ? state.history.find((past) => past.month === today.slice(0, 7))?.totals[item.id] ?? 0 : 0;
+    let left = Math.max(0, add(item.amount, -typed, -paidInto(state, item.id, start(today), today)));
     for (let date = last(today); date <= end; date = last(addDays(date, 1))) {
       if (left > 0) events.push({ date, amount: -left, name: item.name, kind: "saving" });
       left = item.amount;

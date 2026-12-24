@@ -1,4 +1,4 @@
-/** Looking back at past months. Nothing here changes the balance or this week. Months are "YYYY-MM". */
+/** What each month came to. Nothing here changes anything. Months are "YYYY-MM". */
 import { perMonth } from "./categories";
 import { add, roundUp } from "./money";
 import { OTHER, type Category, type LogItem, type NudgeState, type PastMonth } from "./state";
@@ -22,20 +22,17 @@ export function monthName(month: string): string {
 
 const typedMonth = (state: NudgeState, month: string) => state.history.find((past) => past.month === month);
 
-/** Adds a month, or replaces it if it's already there. */
-export function savePastMonth(state: NudgeState, month: string, totals: Record<string, number>, income?: Record<string, number>): NudgeState {
-  const past: PastMonth = { month, totals, ...(income ? { income } : {}) };
-  return {
-    ...state,
-    history: [...state.history.filter((p) => p.month !== month), past].sort((a, b) => a.month.localeCompare(b.month)),
-    log: state.log.map((l) => (l.onTop && monthOf(l.date) === month ? { ...l, onTop: undefined } : l)), // the new totals include it
-  };
-}
+/** What was typed for one category in a month, on top of its entries. */
+export const typedFor = (state: NudgeState, month: string, id: string) => typedMonth(state, month)?.totals[id] ?? 0;
 
-export const deletePastMonth = (state: NudgeState, month: string): NudgeState => ({
-  ...state,
-  history: state.history.filter((past) => past.month !== month),
-});
+/** What a month's totals took from the bank balance, or added to it. */
+export const bankEffect = (past: PastMonth | undefined) => (past?.inBank ? add(...Object.values(past.income ?? {}), ...Object.values(past.totals).map((t) => -t)) : 0);
+
+/** Whether the bank balance already had a month in it at setup. "partly" is the month setup was in, unless that was on the 1st. */
+export function beforeSetup(state: NudgeState, month: string): "yes" | "partly" | "no" {
+  if (!state.startedOn || month < monthOf(state.startedOn)) return "yes";
+  return `${month}-01` < state.startedOn ? "partly" : "no";
+}
 
 /** Finished months from the last two years, newest first. */
 export const pastMonths = (today: string) => Array.from({ length: MONTHS_TO_PICK }, (_, i) => addMonths(monthOf(today), -1 - i));
@@ -52,7 +49,7 @@ const isIncome = (item: LogItem) => item.kind === "income" || (item.kind === "pl
 const isGoal = (item: LogItem) => item.kind === "planned" && item.amount >= 0;
 
 export interface MonthSpending {
-  /** Typed totals stand for the whole month, so they replace anything logged in it. */
+  /** "typed" if any totals were typed. Entries are added to them. */
   source: "typed" | "logged" | null;
   /** Money in. Null if it isn't known, because the month was typed without any. */
   earned: number | null;
@@ -72,11 +69,9 @@ export interface MonthSpending {
 
 export function monthSpending(state: NudgeState, month: string): MonthSpending {
   const typed = typedMonth(state, month);
-  const items = loggedIn(state, month);
+  const items = loggedIn(state, month).filter((l) => !l.inTotal);
   const total = (list: LogItem[]) => add(...list.map((l) => l.amount));
-  /** One-time items added with a past date aren't in the typed totals, unless they were typed there too. */
-  const sum = (typedTotals: Record<string, number> | undefined, id: string, list: LogItem[]) =>
-    typedTotals ? add(typedTotals[id] ?? Math.abs(total(list.filter((l) => l.historyOnly && !l.onTop))), total(list.filter((l) => l.onTop))) : total(list);
+  const sum = (typedTotals: Record<string, number> | undefined, id: string, list: LogItem[]) => add(typedTotals?.[id] ?? 0, total(list));
 
   const paid = items.filter((l) => !isIncome(l) && !isGoal(l));
   const byCategory = Object.fromEntries(state.categories.map((c) => [c.id, sum(typed?.totals, c.id, paid.filter((l) => l.category === c.id))]));
