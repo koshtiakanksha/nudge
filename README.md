@@ -11,7 +11,7 @@ no bank login, no uploads.
 ## The student app
 
 - **This month:** the share of income you kept, what came in, was spent and
-  invested, and every entry by day. Arrows go back to earlier months. On the
+  invested, a bar for each budget, and every entry by day. Arrows go back to earlier months. On the
   1st, three cards sum up the month before.
 - **Add:** spent, in or invest. It picks the category from your past entries,
   or from about 200 US stores it knows. Any past date works, and an entry can
@@ -19,7 +19,8 @@ no bank login, no uploads.
   also type one total for each category.
 - **Insights:** the year in bars, where a month's money went, up to three
   notes, and where your money is heading.
-- **Settings:** an optional monthly budget and invest goal, balance and card,
+- **Settings:** optional weekly or monthly limits for each category, an invest
+  goal, balance and card,
   repeats, categories, things you're saving up for, a check against your real
   bank balance, and backup.
 - **Quick page (`/quick`):** fill in a few blanks and see whether your

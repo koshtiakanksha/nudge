@@ -1,10 +1,11 @@
 /** Where the money is heading: one expected line and a likely range around it. */
 import { addDays, computeRunway, type RunwayResult } from "../runway";
+import { hasLimits } from "./budgets";
 import { activeCategories, isAutomatic, isBudget, perMonth, perWeek } from "./categories";
 import { daysBetween } from "./dates";
 import { add, toCents, toDollars } from "./money";
 import { netByDay, planEnd, upcoming } from "./schedule";
-import { isEveryday, type NudgeState } from "./state";
+import { isEveryday, type LogItem, type NudgeState } from "./state";
 import { spentBetween } from "./week";
 
 const RUNS = 300;
@@ -22,7 +23,7 @@ function everydayBudget(state: NudgeState, budget: number): number {
 
 /** Everyday spending only. Bills and saving are already in the plan. */
 export const budgetPerWeek = (state: NudgeState) =>
-  state.budget === undefined ? add(...state.categories.filter(isBudget).map(perWeek)) : everydayBudget(state, state.budget ?? 0);
+  state.budget === undefined || hasLimits(state) ? add(...state.categories.filter(isBudget).map(perWeek)) : everydayBudget(state, state.budget ?? 0);
 
 /** Days from the first logged purchase to today. */
 export function loggedDays(state: NudgeState, today: string): number {
@@ -31,20 +32,28 @@ export function loggedDays(state: NudgeState, today: string): number {
   return Math.max(0, daysBetween(dates.reduce((a, b) => (a < b ? a : b)), today) + 1);
 }
 
-/** Average week over the last 28 days, or null with less than two weeks of history. */
-export function actualPerWeek(state: NudgeState, today: string): number | null {
+/** Average week over the last 28 days, or null with less than two weeks of history. `only` picks which purchases to count. */
+export function actualPerWeek(state: NudgeState, today: string, only: (item: LogItem) => boolean = () => true): number | null {
   const days = Math.min(28, loggedDays(state, today));
-  return days < 14 ? null : (Math.max(0, spentBetween(state, addDays(today, 1 - days), today)) / days) * 7;
+  const counted = { ...state, log: state.log.filter(only) };
+  return days < 14 ? null : (Math.max(0, spentBetween(counted, addDays(today, 1 - days), today)) / days) * 7;
+}
+
+/** What categories without a limit really cost, since no budget covers them. */
+function unlimitedPerWeek(state: NudgeState, today: string): number {
+  if (state.budget === undefined || !hasLimits(state)) return 0;
+  const limited = new Set(state.categories.filter((c) => isBudget(c) && c.amount > 0).map((c) => c.id));
+  return actualPerWeek(state, today, (l) => !limited.has(l.category)) ?? 0;
 }
 
 /** Without a budget, the forecast has to wait for two weeks of history. */
-export const paceKnown = (state: NudgeState, today: string) => state.budget !== null || actualPerWeek(state, today) !== null;
+export const paceKnown = (state: NudgeState, today: string) => state.budget !== null || hasLimits(state) || actualPerWeek(state, today) !== null;
 
 /** The budget until there's enough history, then halfway between the two. */
 export function usualPerWeek(state: NudgeState, today: string): number {
-  const planned = budgetPerWeek(state);
+  const planned = budgetPerWeek(state) + unlimitedPerWeek(state, today);
   const actual = actualPerWeek(state, today);
-  if (state.budget === null) return actual ?? 0;
+  if (state.budget === null && !hasLimits(state)) return actual ?? 0;
   return actual === null ? planned : (planned + actual) / 2;
 }
 

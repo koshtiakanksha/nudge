@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { bankMoney, changeStore, editPlan, finishSetup, forgetStore, setBankMoney, setBudget, setCardOwed, setInvestGoal } from "@/lib/nudge/actions";
-import { activeCategories, activeIncomes, isAutomatic, loggable } from "@/lib/nudge/categories";
+import { bankMoney, changeStore, editPlan, finishSetup, forgetStore, setBankMoney, setCardOwed, setInvestGoal } from "@/lib/nudge/actions";
+import { activeCategories, activeIncomes, isAutomatic, loggable, usualMonth } from "@/lib/nudge/categories";
+import { hasLimits } from "@/lib/nudge/budgets";
 import { isDate, shortDay } from "@/lib/nudge/dates";
 import { monthName, monthOf, monthsToAdd } from "@/lib/nudge/history";
 import { investing } from "@/lib/nudge/invest";
@@ -12,6 +13,7 @@ import { blankState, deleteOldCopy, type NudgeState } from "@/lib/nudge/state";
 import { addDays } from "@/lib/runway";
 import { ExportButton, ImportButton } from "./backup";
 import { BankMatch } from "./bank-match";
+import { BudgetSettings } from "./budgets";
 import { Categories } from "./categories";
 import { Goals } from "./goals";
 import { HomeScreenGuide } from "./home-screen-guide";
@@ -87,18 +89,12 @@ export function SettingsScreen({ state, today, canSave, update, replace, say, on
 
       <Card className="grid grid-cols-2 gap-3">
         <SavedAmount
-          label="Monthly budget"
-          value={state.budget ?? null}
-          onSave={(budget) => update((s, day) => setBudget(s, budget || null, day))}
-          onClear={() => update((s, day) => setBudget(s, null, day))}
-        />
-        <SavedAmount
           label="Monthly invest goal"
           value={goal || null}
           onSave={(amount) => update((s, day) => setInvestGoal(s, amount, day))}
           onClear={() => update((s, day) => setInvestGoal(s, 0, day))}
         />
-        <p className="col-span-2 text-sm text-slate">Both are optional. The budget covers everything you spend, rent included. What you don&apos;t invest waits for the next month.</p>
+        <p className="col-span-2 text-sm text-slate">Optional. What you don&apos;t invest waits for the next month.</p>
         {waiting > 0 && (
           <TextButton
             className="col-span-2 justify-self-start text-left"
@@ -113,6 +109,9 @@ export function SettingsScreen({ state, today, canSave, update, replace, say, on
       </Card>
 
       <div className="mt-6 divide-y divide-line border-y border-line">
+        <Section title="Budgets" value={hasLimits(state) ? `${exactMoney(usualMonth(state).spent)} a month` : state.budget ? `${exactMoney(state.budget)} a month` : "None"}>
+          <BudgetSettings {...lists} />
+        </Section>
         <Section title="Money now" value={exactMoney(bankMoney(state))}>
           <div className="grid grid-cols-2 gap-3">
             <SavedAmount label="Money in bank" value={bankMoney(state)} allowNegative onSave={(bank) => update((s, day) => setBankMoney(s, bank, day))} />

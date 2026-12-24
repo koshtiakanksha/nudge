@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { cn } from "@/lib/format";
 import { answerGoal, deleteMonth } from "@/lib/nudge/actions";
+import { hasLimits } from "@/lib/nudge/budgets";
 import { monthEnd, shortDay } from "@/lib/nudge/dates";
 import { FIRST_DAY } from "@/lib/nudge/entry";
 import { addMonths, monthName, monthOf, monthSpending, type MonthSpending } from "@/lib/nudge/history";
@@ -12,6 +13,7 @@ import { entriesByDay, entryText, keptShare, recapDue, shortMonth, streak } from
 import { awaitingAnswer } from "@/lib/nudge/schedule";
 import { backupDue, OTHER, type NudgeState } from "@/lib/nudge/state";
 import type { Draft } from "./add-screen";
+import { BudgetBars } from "./budgets";
 import { CountUp } from "./count-up";
 import { EditEntry } from "./edit-entry";
 import { Recap } from "./recap";
@@ -42,6 +44,7 @@ export function MonthScreen(props: ScreenProps & { onAdd: (start: Draft) => void
   const current = month === now;
   const view = monthSpending(state, month);
   const { goal, waiting } = investing(state, month);
+  const oneTotal = hasLimits(state) ? null : state.budget;
   const days = streak(state, today);
   const due = recapDue(state, today);
   /** A past month's recap, opened by hand. */
@@ -107,13 +110,14 @@ export function MonthScreen(props: ScreenProps & { onAdd: (start: Draft) => void
       )}
       <dl className="mt-10 divide-y divide-line border-y border-line">
         <Row label="In" amount={view.earned} />
-        <Row label="Spent" amount={view.spent} note={state.budget ? `of ${exactMoney(state.budget)}` : undefined}>
-          {state.budget ? <Meter used={view.spent} of={state.budget} over={view.spent > state.budget} /> : null}
+        <Row label="Spent" amount={view.spent} note={oneTotal ? `of ${exactMoney(oneTotal)}` : undefined}>
+          {oneTotal ? <Meter used={view.spent} of={oneTotal} over={view.spent > oneTotal} /> : null}
         </Row>
         <Row label="Invested" amount={view.invested} note={goal > 0 ? `of ${exactMoney(goal)}` : undefined}>
           {goal > 0 && <Meter used={view.invested} of={goal} />}
         </Row>
       </dl>
+      {current && <BudgetBars state={state} today={today} />}
 
       {current && waiting > 0 && (
         <Card className="settle mt-8">
