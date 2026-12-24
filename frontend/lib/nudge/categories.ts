@@ -23,7 +23,7 @@ export const affectsPlan = (category: Category) => isPutAside(category) || isAut
 /** Income that's still expected. */
 export const activeIncomes = (state: NudgeState) => state.incomes.filter((i) => !i.removed);
 
-const PER_YEAR: Record<Per, number> = { week: 52, biweekly: 26, month: 12, once: 0 };
+export const PER_YEAR: Record<Per, number> = { week: 52, biweekly: 26, month: 12, once: 0 };
 export const perWeek = (category: Category) => (category.per === "week" ? category.amount : (category.amount * PER_YEAR[category.per]) / 52);
 /** For something that happens once, all of it. */
 export const perMonth = (category: Category) => (category.per === "month" || category.per === "once" ? category.amount : add((category.amount * PER_YEAR[category.per]) / 12));

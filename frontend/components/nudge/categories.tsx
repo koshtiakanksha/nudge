@@ -1,96 +1,139 @@
 "use client";
 
 import { useState } from "react";
-import { removeCategory, saveCategory } from "@/lib/nudge/actions";
+import { deleteCategory, saveCategory, setBudget, setInvestGoal } from "@/lib/nudge/actions";
+import { billsIn, hasLimits, totalLimits } from "@/lib/nudge/budgets";
+import { usualMonth } from "@/lib/nudge/categories";
+import { monthOf } from "@/lib/nudge/history";
+import { investing, typedGoal } from "@/lib/nudge/invest";
 import { exactMoney } from "@/lib/nudge/money";
 import { newId, OTHER, type Category } from "@/lib/nudge/state";
-import { parseMoney } from "@/lib/student-plan";
 import type { ListProps } from "./repeats";
-import { AMOUNT_ERROR, Button, PER_TEXT, SelectField, TextButton, TextField, TYPES } from "./ui";
+import { LiveAmount, NAME, NameField, nameId, OftenField, RemoveButton, ROW, useSaved, type Often } from "./row-fields";
+import { PER_TEXT, SavedAmount, TextButton, TYPES } from "./ui";
 
-const NEW = "new";
+const blank = (): Category => ({ id: newId(), name: "", amount: 0, per: "month", type: "spending" });
 
-/** Names only. Limits are under Budgets, and savings can have an amount to set aside. */
-export function Categories({ state, update, say }: Omit<ListProps, "today">) {
-  const [open, setOpen] = useState<string | null>(null);
+/** Every category with its budget, changed right where it is. Everything saves as it's typed. */
+export function Categories(props: ListProps) {
+  const { state, update, say } = props;
+  /** Rows added on this visit. They stay at the bottom, and are only saved once they have a name. */
+  const [added, setAdded] = useState<Category[]>([]);
+  const { saved, cancel } = useSaved(say);
+
+  const { earned } = usualMonth(state);
   const items = state.categories.filter((c) => !c.removed && !c.next);
-  const form = (category: Category | null) => <CategoryForm category={category} update={update} say={say} close={() => setOpen(null)} />;
+  const isSaved = (id: string) => items.some((c) => c.id === id);
+  const isNew = (id: string) => added.some((c) => c.id === id);
+
+  const change = (category: Category, changes: Partial<Category>) => {
+    const next = { ...category, ...changes };
+    if (isNew(category.id)) setAdded((rows) => rows.map((c) => (c.id === category.id ? next : c)));
+    if (!next.name) {
+      // A new row whose name was cleared again goes back to not being saved.
+      if (isSaved(category.id)) update((s, day) => deleteCategory(s, category.id, day));
+      return;
+    }
+    update((s, day) => saveCategory(s, { ...(s.categories.find((c) => c.id === category.id) ?? next), ...changes }, day));
+    saved();
+  };
+  const remove = (category: Category) => {
+    if (isSaved(category.id)) {
+      const after = { spending: "Past entries move to Other.", investing: "Past entries still count as invested.", saving: "Past entries still count as savings." }[category.type];
+      if (!window.confirm(`Remove ${category.name}? ${after}`)) return;
+      cancel(); // or "Saved" would replace Undo
+      update((s, day) => deleteCategory(s, category.id, day));
+      say(`Removed ${category.name}.`, true);
+    }
+    setAdded((rows) => rows.filter((c) => c.id !== category.id));
+  };
+  const add = () => {
+    const empty = added.find((c) => !c.name);
+    if (empty) return document.getElementById(nameId(empty.id))?.focus();
+    setAdded([...added, blank()]);
+  };
+
   return (
     <>
       {TYPES.map(({ type, title }) => {
-        const own = items.filter((c) => c.type === type);
+        const own = items.filter((c) => c.type === type && !isNew(c.id));
+        const rows = type === "spending" ? [...own, ...added.map((row) => items.find((c) => c.id === row.id) ?? row)] : own;
+        if (rows.length === 0 && type !== "investing") return null;
         return (
-          own.length > 0 && (
-            <section key={type} aria-label={title} className="mb-4">
-              <h3 className="text-sm text-slate">{title}</h3>
-              <ul className="divide-y divide-line">
-                {own.map((category) => (
-                  <li key={category.id}>
-                    <button type="button" aria-expanded={open === category.id} onClick={() => setOpen(open === category.id ? null : category.id)} className="flex min-h-11 w-full items-center justify-between gap-4 py-2 text-left">
-                      <span className="min-w-0 break-words">{category.name}</span>
-                      {type === "saving" && category.amount > 0 && (
-                        <span className="shrink-0 text-sm text-slate">
-                          {exactMoney(category.amount)} a {PER_TEXT[category.per]}
-                        </span>
-                      )}
-                    </button>
-                    {open === category.id && form(category)}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )
+          <section key={type} aria-label={title} className="mt-6">
+            <h3 className="mb-1 text-sm font-medium text-slate">{title}</h3>
+            <ul className="divide-y divide-line border-y border-line">
+              {type === "investing" && <InvestGoalRow {...props} saved={saved} />}
+              {rows.map((category) => (
+                <Row key={category.id} {...props} category={category} isNew={isNew(category.id)} change={(changes) => change(category, changes)} remove={() => remove(category)} />
+              ))}
+            </ul>
+            {type === "spending" && <TextButton onClick={add}>+ Add category</TextButton>}
+          </section>
         );
       })}
-      {open === NEW ? form(null) : <Button onClick={() => setOpen(NEW)}>New category</Button>}
+      {!hasLimits(state) && state.budget ? (
+        <div className="mt-6">
+          <SavedAmount label="One limit for the whole month" value={state.budget} placeholder="No limit" zeroClears onSave={(budget) => update((s, day) => setBudget(s, budget, day))} onClear={() => update((s, day) => setBudget(s, null, day))} />
+        </div>
+      ) : null}
+      {earned > 0 && (
+        <p className="mt-6">
+          Income per month: <span className="tabular-nums">{exactMoney(earned)}</span>
+        </p>
+      )}
+      <p className={earned > 0 ? "mt-1" : "mt-6"}>
+        Total limits per month: <span className="tabular-nums">{exactMoney(totalLimits(state))}</span>
+      </p>
     </>
   );
 }
 
-export function CategoryForm({ category, update, say, close }: Pick<ListProps, "update" | "say"> & { category: Category | null; close: () => void }) {
-  const [name, setName] = useState(category?.name ?? "");
-  const [type, setType] = useState<Category["type"]>(category?.type ?? "spending");
-  const [aside, setAside] = useState(category?.type === "saving" && category.amount > 0 ? String(category.amount) : "");
-  const [tried, setTried] = useState(false);
-  const amount = type !== "saving" ? (category?.type === type ? category.amount : 0) : aside.trim() ? parseMoney(aside) : 0;
-  const isOther = category?.id === OTHER;
-
-  const save = (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!name.trim() || amount === null) return setTried(true);
-    const saved: Category = { ...(category ?? { id: newId(), per: "month" as const }), name: name.trim(), amount, type };
-    update((s, day) => saveCategory(s, saved, day));
-    say(`Saved ${saved.name}.`, true);
-    close();
-  };
+function Row({ state, category, isNew, change, remove }: ListProps & { category: Category; isNew: boolean; change: (changes: Partial<Category>) => void; remove: () => void }) {
+  const { id, name, type, amount, per } = category;
+  const fixed = billsIn(state, id);
+  const label = name || "New category";
 
   return (
-    <form onSubmit={save} noValidate aria-label={category ? `Edit ${category.name}` : "New category"} className="settle grid grid-cols-2 gap-3 pb-5 pt-1">
-      <TextField label="Name" placeholder="Subscriptions" value={name} error={tried && !name.trim() ? "Add a name." : null} onChange={setName} />
-      {!isOther && <SelectField label="Kind" value={type} options={Object.fromEntries(TYPES.map((t) => [t.type, t.title])) as Record<Category["type"], string>} onChange={setType} />}
-      {type === "saving" && (
-        <div className="col-span-2">
-          <TextField label={`Set aside each ${PER_TEXT[category?.per ?? "month"]} (optional)`} inputMode="decimal" maxLength={14} placeholder="0" value={aside} error={tried && amount === null ? AMOUNT_ERROR : null} onChange={setAside} />
-        </div>
+    <li className={ROW}>
+      <NameField id={id} name={name} what="category" isNew={isNew} missing={amount > 0} onChange={(next) => change({ name: next })} />
+      {type !== "investing" && (
+        <>
+          <LiveAmount label={`${type === "saving" ? "Set aside" : "Limit"} for ${label}`} value={amount} placeholder={type === "saving" ? "0" : "No limit"} onChange={(next) => change({ amount: next })} />
+          <OftenField label={`How often for ${label}`} value={per === "once" ? "month" : per} onChange={(next) => change({ per: next })} />
+        </>
       )}
-      <div className="col-span-2 flex items-center gap-3">
-        <Button primary type="submit">
-          Save
-        </Button>
-        <Button onClick={close}>Cancel</Button>
-        {category && !isOther && (
-          <TextButton
-            className="ml-auto !text-clay"
-            onClick={() => {
-              update((s, day) => removeCategory(s, category.id, day));
-              say(`Removed ${category.name}. Past entries stay.`, true);
-              close();
-            }}
-          >
-            Remove
-          </TextButton>
-        )}
-      </div>
-    </form>
+      {id !== OTHER && (
+        <RemoveButton label={label} onClick={remove} />
+      )}
+      {fixed.length > 0 && <p className="col-span-full text-sm text-slate">Not counting {fixed.map((b) => `${b.name}, ${exactMoney(b.amount)} a ${PER_TEXT[b.per]}`).join(", and ")}, which adds itself.</p>}
+    </li>
+  );
+}
+
+function InvestGoalRow({ state, today, update, say, saved }: ListProps & { saved: () => void }) {
+  const { waiting } = investing(state, monthOf(today));
+  const goal = typedGoal(state, monthOf(today));
+  const save = (amount: number, per: Often) => {
+    update((s, day) => setInvestGoal(s, amount, day, false, per));
+    saved();
+  };
+  return (
+    <li className={ROW}>
+      <p className={NAME}>Invest goal</p>
+      <LiveAmount label="Invest goal" value={goal.amount} placeholder="No goal" onChange={(amount) => save(amount, goal.per)} />
+      <OftenField label="How often for the invest goal" value={goal.per} onChange={(per) => save(goal.amount, per)} />
+      {waiting > 0 && (
+        <TextButton
+          className="col-span-full justify-self-start text-left"
+          onClick={() => {
+            update((s, day) => setInvestGoal(s, goal.amount, day, true, goal.per));
+            say(`Let go of ${exactMoney(waiting)}.`, true);
+          }}
+        >
+          Let go of the {exactMoney(waiting)} waiting to invest
+        </TextButton>
+      )}
+    </li>
   );
 }

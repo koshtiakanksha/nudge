@@ -51,8 +51,7 @@ export function insights(state: NudgeState, today: string): Insight[] {
   const [top] = groupBy(recent, (l) => l.category).sort((a, b) => total(b[1]) - total(a[1]));
   if (top) {
     const name = state.categories.find((e) => e.id === top[0])?.name ?? "Other";
-    const share = Math.round((total(top[1]) / total(recent)) * 100);
-    found.push({ kind: "top", text: `${name} is ${share}% of your spending in the last 30 days (${money(total(top[1]))}).` });
+    found.push({ kind: "top", text: `${name} was your biggest cost in the last 30 days: ${money(total(top[1]))}.` });
   }
 
   groupBy(typed, (l) => l.text.split(" ")[0].toLowerCase())
@@ -73,9 +72,9 @@ export function insights(state: NudgeState, today: string): Insight[] {
     const weekdays = average(dates.filter((d) => weekday(d) < 5));
     const ratio = weekend / weekdays;
     if (weekdays > 0 && ratio > 1.3) {
-      found.push({ kind: "weekend", text: `Weekends cost you ${ratio.toFixed(1)}× a weekday (${money(weekend)} vs ${money(weekdays)} a day).` });
+      found.push({ kind: "weekend", text: `You spend more on weekends: ${money(weekend)} a day, and ${money(weekdays)} on weekdays.` });
     } else if (weekdays > 0 && ratio < 0.75) {
-      found.push({ kind: "weekend", text: `You spend less on weekends: ${money(weekend)} vs ${money(weekdays)} a day on weekdays.` });
+      found.push({ kind: "weekend", text: `You spend less on weekends: ${money(weekend)} a day, and ${money(weekdays)} on weekdays.` });
     }
   }
 
@@ -86,7 +85,7 @@ export function insights(state: NudgeState, today: string): Insight[] {
   if (paydays.length > 0 && normalDay > 0) {
     const afterPay = add(...paydays.map((d) => spentBetween(state, d, addDays(d, 2)))) / paydays.length / 3;
     if (afterPay / normalDay > 1.3) {
-      found.push({ kind: "payday", text: `In the 3 days from payday you spend ${(afterPay / normalDay).toFixed(1)}× your normal day.` });
+      found.push({ kind: "payday", text: `In the 3 days from payday you spend ${money(afterPay)} a day. Your usual is ${money(normalDay)}.` });
     }
   }
 

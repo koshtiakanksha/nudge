@@ -1,12 +1,12 @@
 /** The numbers on Insights, for one month or a whole year. A period is "YYYY-MM" or "YYYY". */
 import { addDays } from "../runway";
-import { isBudget, perWeek } from "./categories";
+import { activeCategories, isAutomatic, isBudget, perWeek } from "./categories";
 import { dayName, daysBetween, earlier, monthEnd, shortDay, weekday } from "./dates";
 import { actualPerWeek, AVERAGE_SURPRISE, forecast, paceKnown, runwayAt, type Forecast } from "./forecast";
-import { addMonths, monthName, monthOf, monthSpending, monthsWithData, type MonthSpending } from "./history";
+import { addMonths, monthOf, monthSpending, type MonthSpending } from "./history";
 import { goalFor, investing } from "./invest";
 import { add, money } from "./money";
-import { capital, GOALS, keptShare, partsOf, shortMonth, type Part } from "./month-view";
+import { capital, GOALS, partsOf, shortMonth, type Part } from "./month-view";
 import { UNNAMED } from "./quick-add";
 import { planEnd } from "./schedule";
 import { OTHER, type LogItem, type NudgeState } from "./state";
@@ -19,7 +19,7 @@ const monthsIn = (period: string) => (isYear(period) ? Array.from({ length: 12 }
 
 export type Totals = Pick<MonthSpending, "earned" | "spent" | "invested" | "saved" | "goals" | "byCategory"> & { months: number };
 
-/** Kept only counts months with known income, or it would look worse than it was. */
+/** What's left over only counts months with known income, or it would look worse than it was. */
 function sum(list: MonthSpending[]): Totals {
   const filled = list.filter((m) => m.source);
   const known = filled.filter((m) => m.earned !== null);
@@ -57,14 +57,14 @@ export function compare(state: NudgeState, period: string, today: string): Compa
   let when = isYear(period) ? `in the same months of ${Number(period) - 1}` : `in ${shortMonth(addMonths(period, back))}`;
   for (const month of monthsIn(period)) {
     const last = addMonths(month, back);
+    const current = monthSpending(state, month);
     let then = monthSpending(state, last);
     if (month === monthOf(today)) {
-      if (then.source === "typed") continue; // only the whole month is known
+      if (then.source === "typed" || current.source === "typed") continue; // a total has no days
       const lastDay = earlier(`${last}-${today.slice(8)}`, monthEnd(`${last}-01`));
       then = monthSpending({ ...state, log: state.log.filter((l) => l.date <= lastDay) }, last);
       if (!isYear(period)) when = `by ${shortDay(lastDay)}`;
     }
-    const current = monthSpending(state, month);
     if (!current.source || !then.source) continue;
     now.push(current);
     before.push(then);
@@ -75,40 +75,23 @@ export function compare(state: NudgeState, period: string, today: string): Compa
 // --- Cards --------------------------------------------------------------------------
 
 export interface CardText {
-  /** Null when it isn't known. */
-  value: string | null;
-  note: string;
+  name: string;
+  value: string;
+  note?: string;
   tone?: "good" | "bad";
 }
 
-const keptText = (totals: Totals) => (totals.earned ? totals.saved : null);
-
-function keptNote(comparison: Comparison | null, known: boolean): Omit<CardText, "value"> {
-  if (!known) return { note: "Add what came in to see this." };
-  const now = comparison && keptText(comparison.now);
-  const before = comparison && keptText(comparison.before);
-  if (now === null || before === null) return { note: "Nothing to compare with yet." };
+function leftOver(totals: Totals, comparison: Comparison | null): CardText | null {
+  if (totals.saved === null) return null;
+  const card: CardText = totals.saved < 0 ? { name: "Short", value: money(-totals.saved) } : { name: "Left over", value: money(totals.saved) };
+  const now = comparison?.now.saved ?? null;
+  const before = comparison?.before.saved ?? null;
+  if (now === null || before === null) return card;
   const change = add(now, -before);
-  if (Math.abs(change) < 1) return { note: `About the same as ${comparison!.when}` };
-  return { note: `${money(Math.abs(change))} ${change > 0 ? "more" : "less"} than ${comparison!.when}`, tone: change > 0 ? "good" : "bad" };
-}
-
-/** The best finished month so far, by share of income kept. An unfinished month can't be best, since most bills may still be to come. */
-function rateNote(state: NudgeState, period: string, today: string): Omit<CardText, "value"> {
-  const now = monthOf(today);
-  const rate = (month: string) => {
-    const { earned, saved } = monthSpending(state, month);
-    return earned && earned > 0 && saved !== null ? { month, rate: saved / earned, share: keptShare({ earned, saved })! } : null;
-  };
-  const best = monthsWithData(state)
-    .filter((m) => m < now && m !== period && (!isYear(period) || m.startsWith(period)))
-    .map(rate)
-    .reduce((a, b) => (b && (!a || b.rate > a.rate) ? b : a), null);
-  if (!best || best.rate <= 0) return { note: "of income kept" };
-  const name = best.month.slice(0, 4) === period.slice(0, 4) ? shortMonth(best.month) : monthName(best.month);
-  const own = isYear(period) ? null : rate(period);
-  if (own && own.rate >= best.rate) return period < now ? { note: "Your best month yet", tone: "good" } : { note: `Above your best, ${best.share}% in ${name}`, tone: "good" };
-  return { note: `Best: ${best.share}% in ${name}` };
+  if (Math.abs(change) < 1) return { ...card, note: `About the same as ${comparison!.when}` };
+  // "More" would be unclear when it's an amount that's missing.
+  const word = now < 0 || before < 0 ? (change > 0 ? "better" : "worse") : change > 0 ? "more" : "less";
+  return { ...card, note: `${money(Math.abs(change))} ${word} than ${comparison!.when}`, tone: change > 0 ? "good" : "bad" };
 }
 
 /** Days that have happened, in months with anything in them. */
@@ -117,35 +100,33 @@ function daysSoFar(state: NudgeState, period: string, today: string): number {
   return months.reduce((days, m) => days + Number((m === monthOf(today) ? today : monthEnd(`${m}-01`)).slice(8)), 0);
 }
 
-function investedNote(state: NudgeState, period: string, today: string): string {
+function investedNote(state: NudgeState, period: string, today: string): string | undefined {
   const now = monthOf(today);
   const at = earlier(isYear(period) ? `${period}-12` : period, now);
   const { goal, waiting, left } = investing(state, at);
   // Once a month is over, what was left of its goal is waiting too.
   const skipped = at === now ? waiting : add(waiting, left);
   if (skipped > 0) return at === now ? `${money(skipped)} waiting to invest` : `${money(skipped)} was waiting after ${shortMonth(at)}`;
-  if (goal <= 0) return "No goal set";
+  if (goal <= 0) return undefined;
   return left > 0 ? `${money(left)} left of this month's goal` : "Goal reached";
 }
 
-export function cards(state: NudgeState, period: string, today: string, comparison: Comparison | null): Record<"kept" | "rate" | "spent" | "invested", CardText> {
+/** Only the cards that have something to say. None for an empty month or year. */
+export function cards(state: NudgeState, period: string, today: string, comparison: Comparison | null): CardText[] {
   const totals = totalsOf(state, period);
-  const kept = keptText(totals);
-  const share = keptShare(totals);
-  const days = daysSoFar(state, period, today);
-  const none = totals.months === 0;
-  return {
-    kept: { value: kept === null ? null : money(kept), ...(none ? { note: "Nothing added" } : keptNote(comparison, kept !== null)) },
-    rate: { value: share === null ? null : `${share}%`, ...rateNote(state, period, today) },
-    spent: { value: none ? null : money(totals.spent), note: days > 0 ? `${money(totals.spent / days)} a day on average` : "Nothing added" },
-    invested: { value: none ? null : money(totals.invested), note: investedNote(state, period, today) },
-  };
+  if (totals.months === 0) return [];
+  const note = investedNote(state, period, today);
+  return [
+    leftOver(totals, comparison),
+    totals.spent !== 0 ? { name: "Spent", value: money(totals.spent), note: `${money(totals.spent / daysSoFar(state, period, today))} a day on average` } : null,
+    totals.invested !== 0 || note ? { name: "Invested", value: money(totals.invested), note } : null,
+  ].filter((card): card is CardText => card !== null);
 }
 
 // --- Where it went --------------------------------------------------------------------
 
 export interface Slice extends Part {
-  /** Percent more or less than before. "new" if there was nothing before, null if it can't be compared. */
+  /** Dollars more or less than before. "new" if there was nothing before, null if it can't be compared. */
   change: number | "new" | null;
 }
 
@@ -155,14 +136,21 @@ export function slices(state: NudgeState, period: string, comparison: Comparison
     if (!comparison) return { ...part, change: null };
     const now = amount(comparison.now, part.ids);
     const before = amount(comparison.before, part.ids);
-    return { ...part, change: before > 0 ? Math.round(((now - before) / before) * 100) : now > 0 ? "new" : null };
+    return { ...part, change: before > 0 ? add(now, -before) : now > 0 ? "new" : null };
   });
 }
 
 // --- Places and days --------------------------------------------------------------------
 
-/** Purchases added by hand or by name. Rent and other repeats aren't somewhere you went, or a day you chose. */
-const purchases = (state: NudgeState, period: string) => state.log.filter((l) => l.kind === undefined && l.date.startsWith(period));
+const RENT = /\b(rent|mortgage)$/i;
+const HOUSING = /\b(rent|mortgage|housing)\b/i;
+
+/** Rent and repeating payments aren't somewhere you went, or a day you chose. That's also true when one was added by hand. */
+function purchases(state: NudgeState, period: string): LogItem[] {
+  const repeats = new Set(activeCategories(state).filter((c) => isAutomatic(c) && c.per !== "once").map((c) => squash(c.name)));
+  const housing = new Set(state.categories.filter((c) => c.type === "spending" && HOUSING.test(c.name)).map((c) => c.id));
+  return state.log.filter((l) => l.kind === undefined && l.date.startsWith(period) && !housing.has(l.category) && !RENT.test(l.text.trim()) && !repeats.has(squash(l.text)));
+}
 
 export interface Place {
   name: string;
@@ -247,10 +235,10 @@ const averageByWeekday = (spent: Map<string, number>, dates: string[]) =>
 const MIN_PURCHASES = 6;
 const STANDS_OUT = 1.5;
 
-/** One line about the week. A day only stands out if it happened more than once and is well above the others. */
-export function bigDay(state: NudgeState, period: string, today: string): string {
+/** One line about the week, or null if no day stands out. A day only stands out if it happened more than once and is well above the others. */
+export function bigDay(state: NudgeState, period: string, today: string): string | null {
   const bought = purchases(state, period).filter((l) => l.amount > 0);
-  if (bought.length < MIN_PURCHASES) return "A pattern shows up here after a few more purchases.";
+  if (bought.length < MIN_PURCHASES) return null;
   const spent = spentByDay(state, period);
   const months = monthsIn(period).filter((m) => bought.some((l) => monthOf(l.date) === m));
   // Nothing was logged before the first purchase, so those days would only water it down.
@@ -261,7 +249,7 @@ export function bigDay(state: NudgeState, period: string, today: string): string
   const others = dates.filter((d) => weekday(d) !== top);
   const rest = others.length > 0 ? Math.max(0, add(...others.map((d) => spent.get(d) ?? 0))) / others.length : 0;
   const times = dates.filter((d) => weekday(d) === top && (spent.get(d) ?? 0) > 0).length;
-  if (times < 2 || averages[top]! < rest * STANDS_OUT) return "No day of the week stands out.";
+  if (times < 2 || averages[top]! < rest * STANDS_OUT) return null;
   return `${DAYS[top]}s are your big days: ${money(averages[top]!)} on average, ${money(rest)} on other days.`;
 }
 
@@ -292,9 +280,10 @@ export function yearInvesting(state: NudgeState, year: string, today: string): Y
 
 export type Outlook = { forecast: null; text: string } | { forecast: Forecast; label: string; value: string; tip: string | null };
 
-export function outlook(state: NudgeState, today: string): Outlook {
+/** Null until there's a pace to go by. */
+export function outlook(state: NudgeState, today: string): Outlook | null {
   if (state.end < today) return { forecast: null, text: `Your plan ended on ${shortDay(state.end)}. Pick a new date in Settings.` };
-  if (!paceKnown(state, today)) return { forecast: null, text: "Set a budget in Settings, or log for two weeks, to see where this is heading." };
+  if (!paceKnown(state, today)) return null;
   const found = forecast(state, today)!;
   const { runOutDate, endingBalance } = found.runway;
   const tip = tipFor(state, today, found);

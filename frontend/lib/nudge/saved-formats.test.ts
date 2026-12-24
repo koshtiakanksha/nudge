@@ -3,6 +3,8 @@
  * of it, so don't change these samples. When the format changes, add one.
  */
 import { describe, expect, it } from "vitest";
+import { deletePastMonth } from "./actions";
+import { monthSpending } from "./history";
 import { importBackup, loadState, OLD_KEYS, saveState, STORAGE_KEY } from "./state";
 
 const shared = {
@@ -36,10 +38,11 @@ const v3 = {
 
 const v4 = { format: 4, ...v3 };
 const v5 = { format: 5, ...v3, budget: 900, investGoals: [{ from: "2027-01", amount: 100 }], recapSeen: "2026-12" };
+const v6 = { ...v5, format: 6 };
 
 const browser = (saved: Record<string, string>) => ({ saved, getItem: (key: string) => saved[key] ?? null, setItem: (key: string, value: string) => void (saved[key] = value) });
 
-describe.each([["nudge.app.v1", 1, v1], ["nudge.app.v2", 2, v2], ["nudge.app.v3", 3, v3], ["nudge.app.v3", 4, v4], ["nudge.app.v3", 5, v5]] as const)("%s, format %i", (key, version, sample) => {
+describe.each([["nudge.app.v1", 1, v1], ["nudge.app.v2", 2, v2], ["nudge.app.v3", 3, v3], ["nudge.app.v3", 4, v4], ["nudge.app.v3", 5, v5], ["nudge.app.v3", 6, v6]] as const)("%s, format %i", (key, version, sample) => {
   it("keeps everything when opened, and after saving again", () => {
     const store = browser({ [key]: JSON.stringify(sample) });
     const loaded = loadState(store);
@@ -65,6 +68,40 @@ it("keeps the budget, invest goal, and which category a repeat is in", () => {
   const loaded = loadState(browser({ [STORAGE_KEY]: JSON.stringify({ ...v5, categories: [repeat, ...categories] }) }));
   expect(loaded).toMatchObject({ state: { budget: 900, investGoals: v5.investGoals, recapSeen: "2026-12" } });
   expect(loaded.status === "ok" && loaded.state.categories[0]).toEqual(repeat);
+});
+
+describe("months typed when totals still replaced entries", () => {
+  const at = (id: string, amount: number, more = {}) => ({ id, date: "2026-11-05", text: id, amount, category: "eat", ...more });
+  const month = { month: "2026-11", totals: { eat: 200 }, income: { i: 800 } };
+  const old = {
+    ...v5, history: [month],
+    log: [
+      at("part of it", 7), at("on top", 10, { onTop: true, historyOnly: true }), at("pay", -400, { kind: "income", source: "i" }),
+      at("other bill", 30, { category: "b", kind: "bill", historyOnly: true }), at("goal", 5, { category: "other", kind: "planned" }), { ...at("december", 9), date: "2026-12-01" },
+    ],
+  };
+  const open = (sample: object) => {
+    const store = browser({ [STORAGE_KEY]: JSON.stringify(sample) });
+    const loaded = loadState(store);
+    if (loaded.status !== "ok") throw new Error(loaded.status);
+    return { store, state: loaded.state };
+  };
+  it("come to exactly what they did, and only what was replaced is marked", () => {
+    const { store, state } = open(old);
+    expect(state.log.filter((l) => l.inTotal).map((l) => l.id)).toEqual(["part of it", "pay"]);
+    expect(monthSpending(state, "2026-11")).toMatchObject({ earned: 800, spent: 245 }); // 200 + 10 + 30 + 5
+    saveState(store, state);
+    expect(loadState(store)).toEqual({ status: "ok", state });
+  });
+  it("only happens to older data", () => {
+    const { state } = open({ ...v6, history: [{ ...month, inBank: true }], log: [at("entry", 7)] });
+    expect(state.log[0].inTotal).toBeUndefined();
+    expect(state.history[0].inBank).toBe(true);
+    expect(monthSpending(state, "2026-11").spent).toBe(207);
+  });
+  it("count their entries again once the totals are deleted", () => {
+    expect(monthSpending(deletePastMonth(open(old).state, "2026-11", "2027-01-06"), "2026-11")).toMatchObject({ earned: 400, spent: 52 });
+  });
 });
 
 describe("investments", () => {

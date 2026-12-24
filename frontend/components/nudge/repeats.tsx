@@ -26,12 +26,12 @@ export interface ListProps {
 
 type Row = { income: RepeatingItem; payment?: undefined } | { payment: Category & { next: string }; income?: undefined };
 
-/** Income and payments that add themselves. New ones are made on the Add screen. */
+/** Payments that add themselves, and anything one-time that's still to come. New ones are made on the Add screen. Repeating income has its own list. */
 export function Repeats(props: ListProps) {
   const { state } = props;
   const [open, setOpen] = useState<string | null>(null);
   const rows: Row[] = [
-    ...activeIncomes(state).map((income) => ({ income })),
+    ...activeIncomes(state).filter((i) => i.frequency === "once").map((income) => ({ income })),
     ...(activeCategories(state).filter(isAutomatic) as (Category & { next: string })[]).map((payment) => ({ payment })),
   ];
   if (rows.length === 0) return <p className="text-sm text-slate">None yet. When you add something, choose how often it repeats.</p>;

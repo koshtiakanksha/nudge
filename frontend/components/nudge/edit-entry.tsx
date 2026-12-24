@@ -56,7 +56,7 @@ export function EditEntry({ item, state, today, update, say, close }: Props) {
         <TextField label="Date" type="date" min={FIRST_DAY} max={today} value={date} error={tried ? wrongDate : null} onChange={setDate} />
       </div>
       {canMove(item) && <Chips label="Category" options={options} value={category} onChange={setCategory} />}
-      {repeats && <p className="text-sm text-slate">This one repeats. Changes here are only for this entry. To stop it, go to Settings, then Repeats.</p>}
+      {repeats && <p className="text-sm text-slate">This one repeats. Changes here are only for this entry. To stop it, go to Settings, then {item.kind === "income" ? "Income" : "Repeats"}.</p>}
       <div className="flex flex-wrap items-center gap-2">
         <Button primary type="submit">
           Save

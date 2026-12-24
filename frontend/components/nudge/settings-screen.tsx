@@ -1,22 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { bankMoney, changeStore, editPlan, finishSetup, forgetStore, setBankMoney, setCardOwed, setInvestGoal } from "@/lib/nudge/actions";
-import { activeCategories, activeIncomes, isAutomatic, loggable, usualMonth } from "@/lib/nudge/categories";
-import { hasLimits } from "@/lib/nudge/budgets";
+import { useEffect, useRef, useState } from "react";
+import { bankMoney, changeStore, editPlan, finishSetup, forgetStore, setBankMoney, setCardOwed } from "@/lib/nudge/actions";
+import { activeCategories, activeIncomes, isAutomatic, loggable } from "@/lib/nudge/categories";
 import { isDate, shortDay } from "@/lib/nudge/dates";
-import { monthName, monthOf, monthsToAdd } from "@/lib/nudge/history";
-import { investing } from "@/lib/nudge/invest";
 import { exactMoney } from "@/lib/nudge/money";
 import { blankState, deleteOldCopy, type NudgeState } from "@/lib/nudge/state";
 import { addDays } from "@/lib/runway";
 import { ExportButton, ImportButton } from "./backup";
 import { BankMatch } from "./bank-match";
-import { BudgetSettings } from "./budgets";
 import { Categories } from "./categories";
 import { Goals } from "./goals";
 import { HomeScreenGuide } from "./home-screen-guide";
+import { Income } from "./income";
 import { Repeats, type ListProps } from "./repeats";
 import { Button, Card, SavedAmount, SelectField, TextButton, TextField } from "./ui";
 import type { Update } from "./use-nudge";
@@ -26,171 +23,134 @@ const MAX_DAYS = 731;
 interface Props extends ListProps {
   canSave: boolean;
   replace: (state: NudgeState) => void;
-  /** Opens a month's totals. */
-  onMonth: (month: string) => void;
+  /** Given the first time, when this is the home page: what to do once it's filled in. */
+  onStart?: () => void;
 }
 
-/** The first screen: only what the forecast can't do without. */
-export function Welcome({ state, today, update, replace, say, onDone }: Omit<Props, "canSave" | "onMonth"> & { onDone: () => void }) {
+/** One page for everything that's set once. New people start here, with only the parts they need. */
+export function SettingsScreen({ state, today, canSave, update, replace, say, onStart }: Props) {
+  const lists = { state, today, update, say };
+  const first = onStart !== undefined;
   // $0 is a real balance, so blank only means "not entered yet".
-  const [entered, setEntered] = useState(bankMoney(state) !== 0);
-  const [missing, setMissing] = useState(false);
+  const [entered, setEntered] = useState(!first || bankMoney(state) !== 0);
+  const [problem, setProblem] = useState<string | null>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const repeats = activeIncomes(state).filter((i) => i.frequency === "once").length + activeCategories(state).filter(isAutomatic).length;
+  const names = Object.keys(state.learned).length;
+
   const start = () => {
-    if (!entered) return setMissing(true);
+    const wrong = page.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
+    if (wrong || !entered) {
+      setProblem(wrong ? "Something's missing in the selected box. Fill it in, or remove that row with ×." : "Add the money in your bank first.");
+      return (wrong ?? page.current?.querySelector("input"))?.focus();
+    }
     update(finishSetup);
-    onDone();
+    onStart?.();
   };
+
   return (
-    <>
-      <h1 className="mt-6 font-display text-4xl leading-tight">See what you keep each month.</h1>
-      <p className="mt-3 text-slate">Two answers and you&apos;re in. No account and no bank login. Everything stays in this browser.</p>
-      <div className="mt-8 grid grid-cols-2 gap-3">
+    <div ref={page} onChange={() => setProblem(null)} className={first ? "pb-10" : undefined}>
+      <h1 className="mt-4 font-display text-3xl">{first ? "Set up Nudge" : "Settings"}</h1>
+      {first && <p className="mt-2 text-slate">Only the money in your bank is needed. No account and no bank login. Everything stays in this browser.</p>}
+
+      <div className="mt-6 grid grid-cols-2 items-end gap-3">
         <SavedAmount
-          label="Money in bank now"
+          label="Money in bank"
           value={entered ? bankMoney(state) : null}
           allowNegative
           onSave={(bank) => {
             setEntered(true);
-            setMissing(false);
             update((s, day) => setBankMoney(s, bank, day));
           }}
         />
-        <EndDate state={state} today={today} update={update} label="Look ahead to" />
-      </div>
-      <Button primary className="mt-5 w-full" onClick={start}>
-        Start
-      </Button>
-      {missing && !entered && (
-        <p role="alert" className="mt-2 text-sm text-clay">
-          Add the money in your bank first.
-        </p>
-      )}
-      <div className="mt-10">
-        <HomeScreenGuide hasNumbers={entered} />
-      </div>
-      <Card className="mt-4">
-        <p className="mb-3 text-sm text-slate">Have a backup from another device?</p>
-        <ImportButton hasData={entered} replace={replace} say={say} />
-      </Card>
-      <Links />
-    </>
-  );
-}
-
-export function SettingsScreen({ state, today, canSave, update, replace, say, onMonth }: Props) {
-  const lists = { state, today, update, say };
-  const { goal, waiting } = investing(state, monthOf(today));
-  const repeats = activeIncomes(state).length + activeCategories(state).filter(isAutomatic).length;
-  const names = Object.keys(state.learned).length;
-  const [next] = monthsToAdd(state, today);
-  return (
-    <>
-      <h1 className="mb-6 mt-4 font-display text-3xl">Settings</h1>
-
-      <Card className="grid grid-cols-2 gap-3">
         <SavedAmount
-          label="Monthly invest goal"
-          value={goal || null}
-          onSave={(amount) => update((s, day) => setInvestGoal(s, amount, day))}
-          onClear={() => update((s, day) => setInvestGoal(s, 0, day))}
+          label="Card owed (optional)"
+          value={state.cardOwed}
+          onSave={(owed) => update((s, day) => setCardOwed(s, owed, day))}
+          onClear={() => update((s, day) => setCardOwed(s, null, day))}
         />
-        <p className="col-span-2 text-sm text-slate">Optional. What you don&apos;t invest waits for the next month.</p>
-        {waiting > 0 && (
-          <TextButton
-            className="col-span-2 justify-self-start text-left"
-            onClick={() => {
-              update((s, day) => setInvestGoal(s, goal, day, true));
-              say(`Let go of ${exactMoney(waiting)}.`, true);
-            }}
-          >
-            Let go of the {exactMoney(waiting)} waiting to invest
-          </TextButton>
+        {state.cardOwed !== null && entered && (
+          <p className="col-span-2 text-sm text-slate">
+            What you owe counts as already spent, so {exactMoney(state.balance)} is yours. Don&apos;t add card payments as entries, or they count twice.
+          </p>
         )}
-      </Card>
+      </div>
 
-      <div className="mt-6 divide-y divide-line border-y border-line">
-        <Section title="Budgets" value={hasLimits(state) ? `${exactMoney(usualMonth(state).spent)} a month` : state.budget ? `${exactMoney(state.budget)} a month` : "None"}>
-          <BudgetSettings {...lists} />
-        </Section>
-        <Section title="Money now" value={exactMoney(bankMoney(state))}>
-          <div className="grid grid-cols-2 gap-3">
-            <SavedAmount label="Money in bank" value={bankMoney(state)} allowNegative onSave={(bank) => update((s, day) => setBankMoney(s, bank, day))} />
-            <SavedAmount
-              label="Card owed (optional)"
-              value={state.cardOwed}
-              onSave={(owed) => update((s, day) => setCardOwed(s, owed, day))}
-              onClear={() => update((s, day) => setCardOwed(s, null, day))}
-            />
-            {state.cardOwed !== null && (
-              <p className="col-span-2 text-sm text-slate">
-                What you owe counts as already spent, so {exactMoney(state.balance)} is yours. Don&apos;t add card payments as entries, or they count twice.
+      <h2 className="mb-1 mt-10 font-display text-xl">Income</h2>
+      <Income {...lists} />
+
+      <h2 className="mb-1 mt-10 font-display text-xl">Categories and budgets</h2>
+      <Categories {...lists} />
+
+      {first ? (
+        <Card className="mt-10">
+          <p className="mb-3 text-sm text-slate">Have a backup from another device?</p>
+          <ImportButton hasData={entered} replace={replace} say={say} />
+        </Card>
+      ) : (
+        <div className="mt-10 divide-y divide-line border-y border-line">
+          <Section title="Repeats" value={String(repeats)}>
+            <Repeats {...lists} />
+          </Section>
+          <Section title="Saving up for" value={String(state.goals.length)}>
+            <Goals {...lists} />
+          </Section>
+          <Section title="Forecast until" value={shortDay(state.end)}>
+            <EndDate state={state} today={today} update={update} label="Date" />
+          </Section>
+          <Section title="Match your bank" value={state.lastMatch ? (state.lastMatch === today ? "Today" : shortDay(state.lastMatch)) : "Never"}>
+            <BankMatch {...lists} />
+          </Section>
+          {names > 0 && (
+            <Section title="Remembered stores" value={String(names)}>
+              <Stores {...lists} />
+            </Section>
+          )}
+          <Section title="Backup" value={!canSave ? "Needed" : state.lastBackup ? (state.lastBackup === today ? "Today" : shortDay(state.lastBackup)) : "Never"}>
+            <p className="text-sm text-slate">
+              {canSave
+                ? "Everything is saved in this browser only, and a browser can clear it. Export a file now and then, or to move to another device."
+                : "This browser isn't letting us save, so export a file before you leave."}
+            </p>
+            <div className="mt-4 grid grid-cols-2 items-start gap-3">
+              <ExportButton {...lists} />
+              <ImportButton hasData replace={replace} say={say} />
+            </div>
+          </Section>
+        </div>
+      )}
+
+      <div className="mt-6">
+        <HomeScreenGuide hasNumbers={!first} />
+      </div>
+      <Links />
+      {first ? (
+        <div className="fixed inset-x-0 bottom-0 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)]">
+          <div className="mx-auto max-w-lg px-5 py-3">
+            {problem && (
+              <p role="alert" className="mb-2 text-sm text-clay">
+                {problem}
               </p>
             )}
+            <Button primary className="w-full" onClick={start}>
+              Start
+            </Button>
           </div>
-          <h3 className="mb-2 mt-6 font-medium">Match your bank</h3>
-          <BankMatch {...lists} />
-        </Section>
-        <Section title="Forecast until" value={shortDay(state.end)}>
-          <EndDate state={state} today={today} update={update} label="Date" />
-        </Section>
-        <Section title="Repeats" value={String(repeats)}>
-          <Repeats {...lists} />
-        </Section>
-        <Section title="Categories" value={String(state.categories.filter((c) => !c.removed && !c.next).length)}>
-          <Categories {...lists} />
-        </Section>
-        <Section title="Saving up for" value={String(state.goals.length)}>
-          <Goals {...lists} />
-        </Section>
-        <Section title="Past months" value={String(state.history.length)}>
-          <p className="text-sm text-slate">Type one total for each category instead of every entry. It&apos;s for looking back, so your balance stays the same.</p>
-          <ul className="my-2 divide-y divide-line">
-            {[...state.history].reverse().map(({ month }) => (
-              <li key={month}>
-                <button type="button" onClick={() => onMonth(month)} className="flex min-h-11 w-full items-center justify-between gap-4 py-2 text-left">
-                  {monthName(month)} <span className="text-sm text-slate">Edit</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {next && <Button onClick={() => onMonth(next)}>Add a whole month</Button>}
-        </Section>
-        {names > 0 && (
-          <Section title="Remembered stores" value={String(names)}>
-            <Stores {...lists} />
-          </Section>
-        )}
-      </div>
-
-      <Card className="mt-6">
-        <h2 className="font-medium">Backup</h2>
-        <p className="mt-1 text-sm text-slate">
-          {canSave
-            ? "Everything is saved in this browser only, and a browser can clear it. Export a file now and then, or to move to another device."
-            : "This browser isn't letting us save, so export a file before you leave."}
-          {state.lastBackup && ` Last exported ${state.lastBackup === today ? "today" : shortDay(state.lastBackup)}.`}
-        </p>
-        <div className="mt-4 grid grid-cols-2 items-start gap-3">
-          <ExportButton {...lists} />
-          <ImportButton hasData replace={replace} say={say} />
         </div>
-      </Card>
-      <div className="mt-4">
-        <HomeScreenGuide hasNumbers />
-      </div>
-      <Links />
-      <TextButton
-        className="!font-normal !text-slate"
-        onClick={() => {
-          if (!window.confirm("Delete everything and start over? This can't be undone.")) return;
-          deleteOldCopy();
-          replace(blankState(today));
-          window.scrollTo(0, 0);
-        }}
-      >
-        Start over (deletes everything)
-      </TextButton>
-    </>
+      ) : (
+        <TextButton
+          className="!font-normal !text-slate"
+          onClick={() => {
+            if (!window.confirm("Delete everything and start over? This can't be undone.")) return;
+            deleteOldCopy();
+            replace(blankState(today));
+            window.scrollTo(0, 0);
+          }}
+        >
+          Start over (deletes everything)
+        </TextButton>
+      )}
+    </div>
   );
 }
 

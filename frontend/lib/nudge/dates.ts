@@ -32,3 +32,10 @@ export function shortDay(date: string): string {
 export function dayName(date: string): string {
   return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long" });
 }
+
+/** The first day of the two weeks a day is in. They're counted from the week Nudge was set up, so they never shift. */
+export function twoWeeksOf(date: string, startedOn: string | null): string {
+  const monday = mondayOf(date);
+  const weeks = daysBetween(mondayOf(startedOn ?? "2000-01-03"), monday) / 7;
+  return weeks % 2 === 0 ? monday : addDays(monday, -7);
+}

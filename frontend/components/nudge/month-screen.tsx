@@ -1,25 +1,24 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { cn } from "@/lib/format";
-import { answerGoal, deleteMonth } from "@/lib/nudge/actions";
+import { answerGoal, bankMoney, deleteMonth } from "@/lib/nudge/actions";
 import { hasLimits } from "@/lib/nudge/budgets";
 import { monthEnd, shortDay } from "@/lib/nudge/dates";
 import { FIRST_DAY } from "@/lib/nudge/entry";
 import { addMonths, monthName, monthOf, monthSpending, type MonthSpending } from "@/lib/nudge/history";
 import { investing } from "@/lib/nudge/invest";
 import { exactMoney } from "@/lib/nudge/money";
-import { entriesByDay, entryText, keptShare, recapDue, shortMonth, streak } from "@/lib/nudge/month-view";
+import { entriesByDay, entryText, recapDue, shortMonth, streak } from "@/lib/nudge/month-view";
 import { awaitingAnswer } from "@/lib/nudge/schedule";
 import { backupDue, OTHER, type NudgeState } from "@/lib/nudge/state";
 import type { Draft } from "./add-screen";
 import { BudgetBars } from "./budgets";
-import { CountUp } from "./count-up";
 import { EditEntry } from "./edit-entry";
 import { Recap } from "./recap";
 import { ExportButton } from "./backup";
 import { TypedMonthForm } from "./typed-month";
-import { Button, Card, Heading, Meter, Segments, TextButton, TYPES } from "./ui";
+import { Button, Card, Heading, Meter, TextButton, TYPES } from "./ui";
 import type { Say, Update } from "./use-nudge";
 
 export interface ScreenProps {
@@ -31,18 +30,12 @@ export interface ScreenProps {
   setMonth: (month: string) => void;
 }
 
-/** A past month can be filled in entry by entry, or as one total for each category. */
-export type MonthTab = "entries" | "totals";
-const TABS: { id: MonthTab; name: string }[] = [
-  { id: "entries", name: "Entries" },
-  { id: "totals", name: "Month totals" },
-];
-
-export function MonthScreen(props: ScreenProps & { onAdd: (start: Draft) => void; tab: MonthTab; setTab: (tab: MonthTab) => void }) {
-  const { state, today, update, say, month, onAdd, tab } = props;
+export function MonthScreen(props: ScreenProps & { onAdd: (start: Draft) => void; whole: boolean; setWhole: (whole: boolean) => void }) {
+  const { state, today, update, say, month, onAdd, whole } = props;
   const now = monthOf(today);
   const current = month === now;
   const view = monthSpending(state, month);
+  const typed = state.history.some((past) => past.month === month);
   const { goal, waiting } = investing(state, month);
   const oneTotal = hasLimits(state) ? null : state.budget;
   const days = streak(state, today);
@@ -58,23 +51,14 @@ export function MonthScreen(props: ScreenProps & { onAdd: (start: Draft) => void
     then();
   };
   const setMonth = (next: string) => leave(() => props.setMonth(next));
-  const setTab = (next: MonthTab) => leave(() => props.setTab(next));
+  const setWhole = (next: boolean) => leave(() => props.setWhole(next));
 
-  const top = (
-    <>
-      <MonthArrows label={monthName(month)} back={month > monthOf(FIRST_DAY)} next={month < now} move={(by) => setMonth(addMonths(month, by))} />
-      {!current && (
-        <div className="-mt-3 mb-8">
-          <Segments label="How to fill in this month" options={TABS} value={tab} onChange={setTab} />
-        </div>
-      )}
-    </>
-  );
-  if (!current && tab === "totals") {
+  const top = <MonthArrows label={monthName(month)} back={month > monthOf(FIRST_DAY)} next={month < now} move={(by) => setMonth(addMonths(month, by))} />;
+  if (whole) {
     return (
       <>
         {top}
-        <TypedMonthForm key={month} {...props} setMonth={setMonth} onDirty={(dirty) => void (unsaved.current = dirty)} />
+        <TypedMonthForm key={month} {...props} setMonth={setMonth} onDirty={(dirty) => void (unsaved.current = dirty)} close={() => setWhole(false)} />
       </>
     );
   }
@@ -93,38 +77,27 @@ export function MonthScreen(props: ScreenProps & { onAdd: (start: Draft) => void
         />
       )}
 
-      <Kept view={view} current={current} />
-      {!current && (
-        <div className="mt-6 text-center">
+      <Summary state={state} view={view} month={month} current={current} />
+      <div className="mt-6 flex flex-wrap justify-center gap-3">
+        {!current && (
           <Button primary={!view.source} onClick={() => onAdd({ date: monthEnd(`${month}-01`) })}>
             Add to {shortMonth(month)}
           </Button>
-          {!view.source && (
-            <p>
-              <TextButton className="mt-1" onClick={() => setTab("totals")}>
-                Add a whole month
-              </TextButton>
-            </p>
-          )}
+        )}
+        <Button onClick={() => setWhole(true)}>{typed ? "Edit" : "Add"} whole month</Button>
+      </div>
+      {(oneTotal || goal > 0) && (
+        <div className="mt-8 space-y-5">
+          {oneTotal ? <Progress label="Budget" used={view.spent} of={oneTotal} over={view.spent > oneTotal} /> : null}
+          {goal > 0 && <Progress label="Invest goal" used={view.invested} of={goal} />}
         </div>
       )}
-      <dl className="mt-10 divide-y divide-line border-y border-line">
-        <Row label="In" amount={view.earned} />
-        <Row label="Spent" amount={view.spent} note={oneTotal ? `of ${exactMoney(oneTotal)}` : undefined}>
-          {oneTotal ? <Meter used={view.spent} of={oneTotal} over={view.spent > oneTotal} /> : null}
-        </Row>
-        <Row label="Invested" amount={view.invested} note={goal > 0 ? `of ${exactMoney(goal)}` : undefined}>
-          {goal > 0 && <Meter used={view.invested} of={goal} />}
-        </Row>
-      </dl>
       {current && <BudgetBars state={state} today={today} />}
 
       {current && waiting > 0 && (
         <Card className="settle mt-8">
           <p className="text-sm text-slate">Waiting to invest</p>
-          <p className="mt-1 font-display text-3xl">
-            <CountUp value={waiting} show={exactMoney} />
-          </p>
+          <p className="mt-1 font-display text-3xl">{exactMoney(waiting)}</p>
           <p className="mt-2 text-sm text-slate">Skipped earlier, so it&apos;s set aside and not counted as money to spend.</p>
           <Button primary className="mt-4" onClick={() => onAdd({ segment: "invest", amount: waiting })}>
             Invest it
@@ -142,7 +115,7 @@ export function MonthScreen(props: ScreenProps & { onAdd: (start: Draft) => void
         </Card>
       )}
 
-      {view.source === "typed" && <TypedTotals {...props} onEdit={() => setTab("totals")} />}
+      {typed && <TypedTotals {...props} onEdit={() => setWhole(true)} />}
       <Entries key={`entries ${month}`} {...props} />
 
       <div className="mt-8 flex flex-wrap items-center justify-between gap-x-4 text-sm text-slate">
@@ -195,61 +168,57 @@ export function MonthArrows({ label, back, next, move }: { label: string; back: 
   );
 }
 
-/** The ring shows the share of income that wasn't spent or invested. */
-function Kept({ view, current }: { view: MonthSpending; current: boolean }) {
-  const share = keptShare(view);
-  const filled = Math.max(0, share ?? 0);
-  const amount = view.earned ? view.saved : null;
-  const note =
-    view.earned === null || view.earned === 0
-      ? view.source
-        ? "No income added for this month yet."
-        : current
-          ? "Nothing here yet. Tap Add to start."
-          : "Nothing here yet."
-      : (view.saved ?? 0) < 0
-        ? "More went out than came in."
-        : view.aside > 0
-          ? `Includes ${exactMoney(view.aside)} put into savings.`
-          : null;
+/** What's in the bank now, and what the month came to. */
+function Summary({ state, view, month, current }: { state: NudgeState; view: MonthSpending; month: string; current: boolean }) {
+  const { source, earned, spent, invested, saved, aside } = view;
+  const parts = [earned === null && source ? null : `In ${exactMoney(earned ?? 0)}`, `Out ${exactMoney(spent)}`, `Invested ${exactMoney(invested)}`].filter((part) => part !== null);
+  const notes = [
+    !source ? (current ? "Nothing here yet. Tap Add to start." : "Nothing here yet.") : null,
+    source && earned === null ? "Add what came in to see what was left over." : null,
+    source && earned === 0 ? "No income added for this month yet." : null,
+    saved !== null && saved >= 0 && aside > 0 ? `Includes ${exactMoney(aside)} put into savings.` : null,
+  ].filter((note) => note !== null);
   return (
-    <section aria-label="Kept" className="text-center">
-      <div className="relative mx-auto h-52 w-52">
-        <svg aria-hidden viewBox="0 0 100 100" className="h-full w-full -rotate-90">
-          <circle cx="50" cy="50" r="45" fill="none" strokeWidth="5" className="stroke-line" />
-          {filled > 0 && (
-            <circle cx="50" cy="50" r="45" fill="none" strokeWidth="5" strokeLinecap="round" pathLength={100} strokeDasharray="100 100" strokeDashoffset={100 - filled} className="ring stroke-moss transition-[stroke-dashoffset] duration-700" />
-          )}
-        </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <p className="font-display text-5xl leading-none">{share === null ? "–" : <CountUp value={share} show={(n) => `${n}%`} />}</p>
-          <p className="mt-2 text-sm text-slate">of income kept</p>
+    <section aria-label="Summary" className="text-center">
+      {current && (
+        <div className="mb-6">
+          <p className="text-slate">In your bank:</p>
+          <p className="mt-1 break-words font-display text-5xl leading-tight">{exactMoney(bankMoney(state))}</p>
+          {!!state.cardOwed && <p className="mt-1 text-sm text-slate">You owe {exactMoney(state.cardOwed)} of it on your card.</p>}
         </div>
-      </div>
-      {amount !== null && (
-        <p className="mt-5">
-          <span className="font-display text-3xl">
-            <CountUp value={amount} show={exactMoney} />
-          </span>{" "}
-          <span className="text-slate">kept</span>
-        </p>
       )}
-      {note && <p className="mt-2 text-sm text-slate">{note}</p>}
+      <p>
+        {current ? "This month" : shortMonth(month)}:{" "}
+        {parts.map((part, i) => (
+          <Fragment key={part}>
+            {i > 0 && " · "}
+            <span className="whitespace-nowrap tabular-nums">{part}</span>
+          </Fragment>
+        ))}
+      </p>
+      {source && saved !== null && (
+        <p className={cn("mt-2 font-display text-2xl", saved < 0 ? "text-amber" : "text-moss")}>{saved < 0 ? `${exactMoney(-saved)} short ${current ? "this month" : `in ${shortMonth(month)}`}` : `${exactMoney(saved)} left over`}</p>
+      )}
+      {notes.map((note) => (
+        <p key={note} className="mt-2 text-sm text-slate">
+          {note}
+        </p>
+      ))}
     </section>
   );
 }
 
-function Row({ label, amount, note, children }: { label: string; amount: number | null; note?: string; children?: React.ReactNode }) {
+/** How far along a budget or goal is. */
+function Progress({ label, used, of, over }: { label: string; used: number; of: number; over?: boolean }) {
   return (
-    <div className="py-4">
-      <div className="flex items-baseline justify-between gap-3">
-        <dt>{label}</dt>
-        <dd className="text-right">
-          <span className="font-display text-xl">{amount === null ? "–" : <CountUp value={amount} show={exactMoney} />}</span>
-          {note && <span className="text-sm text-slate"> {note}</span>}
-        </dd>
-      </div>
-      {children}
+    <div>
+      <p className="flex items-baseline justify-between gap-4">
+        <span>{label}</span>
+        <span className="text-sm tabular-nums text-slate">
+          {exactMoney(used)} of {exactMoney(of)}
+        </span>
+      </p>
+      <Meter used={used} of={of} over={over} />
     </div>
   );
 }
@@ -314,15 +283,14 @@ function Entries({ state, today, update, say, month }: ScreenProps) {
   );
 }
 
-/** A month from before Nudge that was typed in as totals. */
+/** One total for each category, added to the month's entries. */
 function TypedTotals({ state, month, onEdit }: ScreenProps & { onEdit: () => void }) {
   const typed = state.history.find((past) => past.month === month);
-  // Entries added since count on top, and are in the list below.
   const rows = [
     ...[...state.incomes, { id: OTHER, name: "Other income" }].map(({ id, name }) => ({ id: `in-${id}`, name, amount: typed?.income?.[id], sign: "+" })),
     ...TYPES.flatMap(({ type }) => state.categories.filter((c) => c.type === type)).map(({ id, name }) => ({ id, name, amount: typed?.totals[id], sign: "" })),
   ].flatMap(({ id, name, amount, sign }) => (amount ? [{ id, name, text: `${sign}${exactMoney(amount)}` }] : []));
-  const covered = state.log.some((l) => monthOf(l.date) === month && !l.onTop && !l.historyOnly);
+  const covered = state.log.some((l) => monthOf(l.date) === month && l.inTotal);
   return (
     <section aria-label="Totals you typed">
       <Heading>Totals you typed</Heading>
@@ -337,7 +305,7 @@ function TypedTotals({ state, month, onEdit }: ScreenProps & { onEdit: () => voi
           </li>
         ))}
       </ul>
-      {covered && <p className="mt-2 text-sm text-slate">These stand for the whole month, so older entries below aren&apos;t added on top.</p>}
+      {covered && <p className="mt-2 text-sm text-slate">Entries marked &quot;Already in the total&quot; aren&apos;t added again.</p>}
     </section>
   );
 }

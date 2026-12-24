@@ -8,8 +8,8 @@ import { AddScreen, type Draft } from "./add-screen";
 import { ArrivingNumbers, TestCopyNotice } from "./address";
 import { ImportButton } from "./backup";
 import { InsightsScreen } from "./insights-screen";
-import { MonthScreen, type MonthTab } from "./month-screen";
-import { SettingsScreen, Welcome } from "./settings-screen";
+import { MonthScreen } from "./month-screen";
+import { SettingsScreen } from "./settings-screen";
 import { Button, Card } from "./ui";
 import { useNudge, type Say } from "./use-nudge";
 
@@ -18,6 +18,7 @@ type Screen = "month" | "add" | "insights" | "settings";
 const ADDRESSES: Record<string, Screen> = { month: "month", add: "add", insights: "insights", settings: "settings", week: "month", history: "month", plan: "insights", setup: "settings" };
 
 const TOAST_MS = 3500;
+const QUICK_MS = 1200;
 const UNDO_MS = 8000; // longer, so there's time to reach it
 
 /** The screen is kept in the address (#insights), so Back and refresh work. */
@@ -40,16 +41,17 @@ export function NudgeApp() {
   const [toast, setToast] = useState<{ message: string; undo?: () => boolean } | null>(null);
   const timer = useRef<number>();
   const undoLast = useRef<() => () => boolean>();
-  const say = useCallback<Say>((message, undo) => {
+  const say = useCallback<Say>((message, undo, quick) => {
     setToast({ message, undo: undo ? undoLast.current?.() : undefined });
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setToast(null), undo ? UNDO_MS : TOAST_MS);
+    timer.current = window.setTimeout(() => setToast(null), undo ? UNDO_MS : quick ? QUICK_MS : TOAST_MS);
   }, []);
   const { view, canSave, update, replace, undoable } = useNudge(say);
   undoLast.current = undoable;
   const [screen, open] = useScreen();
   const [chosenMonth, setMonth] = useState<string | null>(null);
-  const [tab, setTab] = useState<MonthTab>("entries");
+  /** The month is being filled in as one total for each category. */
+  const [whole, setWhole] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const ready = view?.status === "ready";
   const started = ready && view.state.setupDone;
@@ -63,7 +65,7 @@ export function NudgeApp() {
   /** Back to the current month and its entries. */
   const home = () => {
     setMonth(null);
-    setTab("entries");
+    setWhole(false);
   };
   const link = (id: Screen, label: string) => (
     <a href={`#${id}`} onClick={() => id === "month" && home()} aria-current={screen === id ? "page" : undefined} className={cn("flex h-14 flex-1 items-center justify-center text-sm", screen === id ? "font-medium text-ink" : "text-slate")}>
@@ -118,14 +120,14 @@ export function NudgeApp() {
               </div>
             </Card>
           )}
-          {ready && lists && !started && <Welcome {...lists} replace={replace} onDone={() => open("month")} />}
+          {ready && lists && !started && <SettingsScreen key="first" {...lists} canSave={canSave} replace={replace} onStart={() => (open("month"), window.scrollTo(0, 0))} />}
           {started && lists && screen === "month" && (
             <MonthScreen
               {...lists}
               month={month}
               setMonth={setMonth}
-              tab={tab}
-              setTab={setTab}
+              whole={whole}
+              setWhole={setWhole}
               onAdd={(start) => {
                 setDraft(start);
                 open("add");
@@ -139,24 +141,13 @@ export function NudgeApp() {
               draft={draft}
               onSaved={(saved) => {
                 setMonth(saved);
-                setTab("entries");
+                setWhole(false);
                 open("month");
               }}
             />
           )}
-          {started && lists && screen === "insights" && <InsightsScreen {...lists} month={month} setMonth={setMonth} onEntries={() => (setTab("entries"), open("month"))} />}
-          {started && lists && screen === "settings" && (
-            <SettingsScreen
-              {...lists}
-              canSave={canSave}
-              replace={replace}
-              onMonth={(past) => {
-                setMonth(past);
-                setTab("totals");
-                open("month");
-              }}
-            />
-          )}
+          {started && lists && screen === "insights" && <InsightsScreen {...lists} month={month} setMonth={setMonth} onEntries={() => (setWhole(false), open("month"))} />}
+          {started && lists && screen === "settings" && <SettingsScreen {...lists} canSave={canSave} replace={replace} />}
         </main>
       </div>
 

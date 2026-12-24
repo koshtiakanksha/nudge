@@ -10,8 +10,8 @@ import { ensureWeek } from "@/lib/nudge/week";
 import { localToday } from "@/lib/student-plan";
 
 export type Status = "loading" | "ready" | "unreadable" | "newer";
-/** Shows a message. With `undo`, it offers to take back the change just made. */
-export type Say = (message: string, undo?: boolean) => void;
+/** Shows a message, briefly if it's `quick`. With `undo`, it offers to take back the change just made. */
+export type Say = (message: string, undo?: boolean, quick?: boolean) => void;
 
 function filledText(filled: Filled[]): string {
   const shown = filled.slice(0, 3).map((f) => `${f.amount > 0 ? "+" : "−"}${money(Math.abs(f.amount))} ${f.name}`);

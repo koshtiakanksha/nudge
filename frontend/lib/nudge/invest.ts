@@ -8,6 +8,12 @@ import type { NudgeState } from "./state";
 /** The goal for a month, or 0 without one. */
 export const goalFor = (state: NudgeState, month: string) => (state.investGoals ?? []).filter((g) => g.from <= month).at(-1)?.amount ?? 0;
 
+/** The goal as it was typed. */
+export function typedGoal(state: NudgeState, month: string): { amount: number; per: "week" | "biweekly" | "month" } {
+  const goal = (state.investGoals ?? []).filter((g) => g.from <= month).at(-1);
+  return goal?.typed ?? { amount: goal?.amount ?? 0, per: "month" };
+}
+
 export interface Investing {
   goal: number;
   invested: number;

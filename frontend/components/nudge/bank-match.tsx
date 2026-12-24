@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { matchBank } from "@/lib/nudge/actions";
-import { shortDay } from "@/lib/nudge/dates";
 import { add, exactMoney } from "@/lib/nudge/money";
 import { matchText } from "@/lib/nudge/week-view";
 import { parseMoney } from "@/lib/student-plan";
@@ -45,7 +44,6 @@ export function BankMatch({ state, today, update, say }: ListProps) {
           {exactMoney(bank)} − {exactMoney(owed)} owed = {exactMoney(add(bank, -owed))}
         </p>
       )}
-      {state.lastMatch && <p className="mt-2 text-sm text-slate">Last matched {state.lastMatch === today ? "today" : shortDay(state.lastMatch)}.</p>}
     </>
   );
 }
