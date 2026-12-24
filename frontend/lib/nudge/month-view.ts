@@ -1,7 +1,6 @@
 /** What the three screens say about a month. The totals come from history.ts. */
 import { addDays } from "../runway";
 import { dayName, monthEnd, monthStart, shortDay } from "./dates";
-import { forecast, paceKnown } from "./forecast";
 import { addMonths, monthName, monthOf, monthSpending, monthView, type MonthSpending } from "./history";
 import { insights, type Insight } from "./insights";
 import { investing } from "./invest";
@@ -58,6 +57,7 @@ export function streak(state: NudgeState, today: string): number {
 // --- Where it went ----------------------------------------------------------------
 
 const NAMED = 4; // then everything else
+export const GOALS = "goals";
 
 export interface Part {
   id: string;
@@ -65,23 +65,26 @@ export interface Part {
   amount: number;
   /** Percent of what was spent. */
   share: number;
+  /** The categories in it. More than one for everything else. */
+  ids: string[];
 }
 
 /** Spending by category, biggest first. The smallest are added together, and Other always comes last. */
-export function whereItWent(state: NudgeState, month: string): Part[] {
-  const { byCategory, goals } = monthSpending(state, month);
+export function partsOf(state: NudgeState, { byCategory, goals }: Pick<MonthSpending, "byCategory" | "goals">): Part[] {
   const spent = state.categories
     .filter((c) => c.type === "spending" && byCategory[c.id] > 0)
-    .map(({ id, name }) => ({ id, name, amount: byCategory[id] }))
-    .concat(goals > 0 ? [{ id: "goals", name: "Goals", amount: goals }] : [])
+    .map(({ id, name }) => ({ id, name, amount: byCategory[id], ids: [id] }))
+    .concat(goals > 0 ? [{ id: GOALS, name: "Goals", amount: goals, ids: [GOALS] }] : [])
     .sort((a, b) => b.amount - a.amount);
   const named = spent.filter((part) => part.id !== OTHER);
   const top = named.slice(0, NAMED);
   const rest = spent.filter((part) => !top.includes(part));
-  if (rest.length > 0) top.push({ id: OTHER, name: rest.length === 1 ? rest[0].name : "Everything else", amount: add(...rest.map((p) => p.amount)) });
+  if (rest.length > 0) top.push({ id: OTHER, name: rest.length === 1 ? rest[0].name : "Everything else", amount: add(...rest.map((p) => p.amount)), ids: rest.flatMap((p) => p.ids) });
   const total = add(...top.map((p) => p.amount));
   return top.map((part) => ({ ...part, share: Math.round((part.amount / total) * 100) }));
 }
+
+export const whereItWent = (state: NudgeState, month: string): Part[] => partsOf(state, monthSpending(state, month));
 
 // --- Notes ------------------------------------------------------------------------
 
@@ -105,10 +108,13 @@ function comparedWithLast(state: NudgeState, month: string, today: string): stri
   return `You${now ? "'ve" : ""} spent ${money(spent)}${now ? " so far" : ""}, ${size}.`;
 }
 
-function biggest(state: NudgeState, month: string): LogItem | null {
-  const bought = state.log.filter((l) => monthOf(l.date) === month && isEveryday(l) && l.kind !== "match" && l.amount > 0 && l.text !== UNNAMED);
+/** `period` is a month or a year. */
+function biggest(state: NudgeState, period: string): LogItem | null {
+  const bought = state.log.filter((l) => l.date.startsWith(period) && isEveryday(l) && l.kind !== "match" && l.amount > 0 && l.text !== UNNAMED);
   return bought.reduce<LogItem | null>((top, l) => (top && top.amount >= l.amount ? top : l), null);
 }
+
+const biggestNote = (big: LogItem): Note => ({ text: `Your biggest single purchase was ${capital(big.text)}, ${exactMoney(big.amount)} on ${shortDay(big.date)}.` });
 
 /** Up to three things worth knowing about a month. */
 export function notes(state: NudgeState, month: string, today: string): Note[] {
@@ -125,16 +131,27 @@ export function notes(state: NudgeState, month: string, today: string): Note[] {
     ...pick("weekend", "payday"),
     often ? { text: `${often.name}: ${often.times} times, ${money(often.total)} in total.` } : null,
     top ? { text: `${top.name} was the biggest part of it: ${money(top.amount)}, or ${top.share}% of spending.` } : null,
-    big ? { text: `Your biggest single purchase was ${big.text === big.text.toLowerCase() ? capital(big.text) : big.text}, ${exactMoney(big.amount)} on ${shortDay(big.date)}.` } : null,
+    big ? biggestNote(big) : null,
   ];
   return list.filter((note): note is Note => note !== null).slice(0, NOTES);
 }
 
-export function forecastLine(state: NudgeState, today: string): string {
-  if (state.end < today) return `Your plan ended on ${shortDay(state.end)}. Pick a new date in Settings.`;
-  if (!paceKnown(state, today)) return "Set a budget in Settings, or log for two weeks, to see where this is heading.";
-  const { runway } = forecast(state, today)!;
-  return runway.runOutDate ? `At this pace: money runs out around ${shortDay(runway.runOutDate)}` : `At this pace: ${money(Math.floor(runway.endingBalance))} by ${shortDay(state.end)}`;
+/** The same for a year. */
+export function yearNotes(state: NudgeState, year: string, today: string): Note[] {
+  const months = Array.from({ length: 12 }, (_, i) => addMonths(`${year}-01`, i)).filter((m) => m < monthOf(today));
+  const done = months.map((month) => ({ month, view: monthSpending(state, month) })).filter(({ view }) => view.source);
+  const most = done.reduce<(typeof done)[number] | null>((a, b) => (a && a.view.spent >= b.view.spent ? a : b), null);
+  const least = done.reduce<(typeof done)[number] | null>((a, b) => (a && a.view.spent <= b.view.spent ? a : b), null);
+  const counts = new Map<string, number>();
+  for (const { month } of done) for (const { id, name } of whereItWent(state, month).slice(0, 1)) if (id !== OTHER) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const [first] = Array.from(counts).sort((a, b) => b[1] - a[1]);
+  const big = biggest(state, year);
+  const list: (Note | null)[] = [
+    most && least && most.view.spent > least.view.spent ? { text: `You spent the most in ${shortMonth(most.month)}, ${money(most.view.spent)}, and the least in ${shortMonth(least.month)}, ${money(least.view.spent)}.` } : null,
+    first && done.length > 1 && first[1] > 1 ? { text: `${first[0]} was your biggest cost in ${first[1]} of ${done.length} finished months.` } : null,
+    big ? biggestNote(big) : null,
+  ];
+  return list.filter((note): note is Note => note !== null);
 }
 
 // --- Year ---------------------------------------------------------------------------

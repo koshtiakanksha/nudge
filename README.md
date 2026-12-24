@@ -17,8 +17,9 @@ no bank login, no uploads.
   or from about 200 US stores it knows. Any past date works, and an entry can
   repeat weekly, every 2 weeks or monthly. For an older month you can
   also type one total for each category.
-- **Insights:** the year in bars, where a month's money went, up to three
-  notes, and where your money is heading.
+- **Insights:** a month or a year on one page: what you kept, your savings
+  rate, where the money went and how that changed, top places, the days you
+  spend most, investing, and a forecast with one tip.
 - **Settings:** optional weekly or monthly limits for each category, an invest
   goal, balance and card,
   repeats, categories, things you're saving up for, a check against your real

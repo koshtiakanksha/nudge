@@ -2,11 +2,12 @@
 import { describe, expect, it } from "vitest";
 import { deleteLogItem, deleteMonth, editLogItem, setBudget, setInvestGoal } from "./actions";
 import { addEntry, choices, dateProblem, suggest, type Entry } from "./entry";
+import { outlook } from "./dashboard";
 import { bought, stateWith, WED } from "./fixtures";
 import { budgetPerWeek, paceKnown, usualPerWeek } from "./forecast";
 import { monthSpending, savePastMonth } from "./history";
 import { investing } from "./invest";
-import { entriesByDay, entryText, forecastLine, keptShare, notes, recap, recapDue, streak, whereItWent, yearBars } from "./month-view";
+import { entriesByDay, entryText, keptShare, notes, recap, recapDue, streak, whereItWent, yearBars } from "./month-view";
 import { catchUp, makeBill, makeRepeating, upcoming } from "./schedule";
 import { loadState, readState, SAFE_COPY, saveState, STORAGE_KEY, type NudgeState } from "./state";
 import { upgrade } from "./upgrade";
@@ -16,6 +17,10 @@ const INVEST = { id: "inv", name: "Index fund", amount: 0, per: "month" as const
 const state = (changes: Partial<NudgeState> = {}): NudgeState => {
   const base = stateWith({ bills: [], budget: null, investGoals: [], ...changes });
   return { ...base, categories: changes.categories ?? [INVEST, ...base.categories.map((c) => ({ ...c, amount: 0 }))] };
+};
+const forecastLine = (s: NudgeState, today: string) => {
+  const found = outlook(s, today);
+  return found.forecast ? `${found.label} ${found.value}` : found.text;
 };
 const entry = (changes: Partial<Entry>): Entry => ({ segment: "spent", amount: 10, name: "", category: "groc", date: WED, repeat: "never", ...changes });
 const added = (before: NudgeState, changes: Partial<Entry>, today = WED) => {
@@ -195,8 +200,8 @@ describe("pace", () => {
     expect(forecastLine(state(), WED)).toMatch(/^Set a budget/);
     const log = [bought("2026-12-24", "shoes", 100), bought(WED, "food", 100)];
     expect(usualPerWeek(state({ log }), WED)).toBe(100);
-    expect(forecastLine(state({ log }), WED)).toMatch(/^At this pace: \$[\d,]+ by May 15$/);
-    expect(forecastLine(state({ log, balance: 50, incomes: [] }), WED)).toMatch(/^At this pace: money runs out around Jan \d+$/);
+    expect(forecastLine(state({ log }), WED)).toMatch(/^By May 15, at this pace: \$[\d,]+$/);
+    expect(forecastLine(state({ log, balance: 50, incomes: [] }), WED)).toMatch(/^At this pace, money runs out around Jan \d+$/);
     expect(forecastLine(state({ end: "2027-01-01" }), WED)).toMatch(/plan ended on Jan 1/);
   });
   it("isn't slowed down by an old month added later", () => {
