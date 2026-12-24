@@ -56,6 +56,19 @@ export function TextButton({ className, ...props }: React.ButtonHTMLAttributes<H
   return <button type="button" className={cn("h-11 text-sm font-medium text-moss underline-offset-4 hover:underline", className)} {...props} />;
 }
 
+/** Two or three choices side by side. */
+export function Segments<T extends string>({ label, options, value, onChange }: { label: string; options: { id: T; name: string }[]; value: T; onChange: (value: T) => void }) {
+  return (
+    <div role="group" aria-label={label} className="flex rounded-full border border-line bg-card p-1">
+      {options.map(({ id, name }) => (
+        <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)} className={cn("h-11 flex-1 rounded-full transition-colors", value === id ? "bg-moss font-medium text-paper" : "text-slate")}>
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Choices as plain words. Tapping the chosen one again clears it, if that's allowed. */
 export function Chips<T extends string>({ label, options, value, onChange }: { label: string; options: { id: T; name: string }[]; value: T | null; onChange: (value: T) => void }) {
   return (

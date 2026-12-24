@@ -1,6 +1,6 @@
 /** Invest goal, entries for any date, the move to one budget, and what the screens say. */
 import { describe, expect, it } from "vitest";
-import { deleteLogItem, editLogItem, setBudget, setInvestGoal } from "./actions";
+import { deleteLogItem, deleteMonth, editLogItem, setBudget, setInvestGoal } from "./actions";
 import { addEntry, choices, dateProblem, suggest, type Entry } from "./entry";
 import { bought, stateWith, WED } from "./fixtures";
 import { budgetPerWeek, paceKnown, usualPerWeek } from "./forecast";
@@ -256,6 +256,16 @@ describe("the month", () => {
     expect(months[1]).toMatchObject({ empty: true, future: true });
     expect(ticks).toEqual([0, 200, 400]);
   });
+});
+
+it("deletes everything in one month, and gives the balance back only what it took", () => {
+  const start = state({ log: [bought("2025-11-30", "keep", 1)], history: [{ month: "2025-12", totals: { groc: 50 } }, { month: "2025-11", totals: { groc: 5 } }] });
+  const old = added(start, { date: "2025-12-09" }).next;
+  const gone = deleteMonth(old, "2025-12", WED);
+  expect(gone).toMatchObject({ balance: 3000, history: [{ month: "2025-11" }], log: [{ text: "keep" }] });
+  expect(monthSpending(gone, "2025-12").source).toBeNull();
+  const recent = added(state(), { date: "2027-01-05" }).next;
+  expect(deleteMonth(recent, "2027-01", WED).balance).toBe(3000);
 });
 
 it("a whole past month counts like entries everywhere, without touching the balance or plan", () => {

@@ -8,7 +8,7 @@ import { exactMoney } from "@/lib/nudge/money";
 import { nameToLearn, UNNAMED } from "@/lib/nudge/quick-add";
 import type { LogItem, NudgeState } from "@/lib/nudge/state";
 import { parseMoney } from "@/lib/student-plan";
-import { AMOUNT_ERROR, Button, Chips, TextButton, TextField } from "./ui";
+import { AMOUNT_ERROR, Button, Chips, TextField } from "./ui";
 import type { Say, Update } from "./use-nudge";
 
 interface Props {
@@ -31,6 +31,10 @@ export function EditEntry({ item, state, today, update, say, close }: Props) {
   const wrongDate = !isDate(date) || date > today ? "Pick today or earlier." : date < FIRST_DAY ? "Pick a date from 2000 on." : null;
   const options = state.categories.filter((c) => c.id === item.category || (!c.removed && !c.next));
 
+  const repeats = [...state.categories.filter((c) => c.next && c.per !== "once" && item.kind === "bill" && c.into === item.category), ...state.incomes.filter((i) => i.id === item.source && i.frequency !== "once")].some(
+    (r) => !r.removed && r.name === item.text
+  );
+
   const save = (event: React.FormEvent) => {
     event.preventDefault();
     if (!value || wrongDate) return setTried(true);
@@ -52,13 +56,14 @@ export function EditEntry({ item, state, today, update, say, close }: Props) {
         <TextField label="Date" type="date" min={FIRST_DAY} max={today} value={date} error={tried ? wrongDate : null} onChange={setDate} />
       </div>
       {canMove(item) && <Chips label="Category" options={options} value={category} onChange={setCategory} />}
-      <div className="flex items-center gap-3">
+      {repeats && <p className="text-sm text-slate">This one repeats. Changes here are only for this entry. To stop it, go to Settings, then Repeats.</p>}
+      <div className="flex flex-wrap items-center gap-2">
         <Button primary type="submit">
           Save
         </Button>
         <Button onClick={close}>Cancel</Button>
-        <TextButton
-          className="ml-auto !text-clay"
+        <Button
+          className="ml-auto !border-clay/50 !text-clay"
           onClick={() => {
             update((s, day) => deleteLogItem(s, item.id, day));
             say(`Deleted ${exactMoney(Math.abs(item.amount))}.`, true);
@@ -66,7 +71,7 @@ export function EditEntry({ item, state, today, update, say, close }: Props) {
           }}
         >
           Delete
-        </TextButton>
+        </Button>
       </div>
     </form>
   );

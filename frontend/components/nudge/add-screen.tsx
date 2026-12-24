@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { cn } from "@/lib/format";
 import { saveCategory } from "@/lib/nudge/actions";
 import { activeIncomes } from "@/lib/nudge/categories";
 import { shortDay } from "@/lib/nudge/dates";
@@ -11,7 +10,7 @@ import { exactMoney } from "@/lib/nudge/money";
 import { newId, type Category, type NudgeState } from "@/lib/nudge/state";
 import { addDays } from "@/lib/runway";
 import { parseMoney } from "@/lib/student-plan";
-import { AMOUNT_ERROR, Button, Chips, TextButton, TextField } from "./ui";
+import { AMOUNT_ERROR, Button, Chips, Segments, TextButton, TextField } from "./ui";
 import type { Say, Update } from "./use-nudge";
 
 const SEGMENTS: { id: Segment; name: string }[] = [
@@ -87,13 +86,7 @@ export function AddScreen({ state, today, update, say, draft, onSaved }: Props) 
   return (
     <form onSubmit={save} noValidate aria-label="Add" className="pt-2">
       <h1 className="sr-only">Add</h1>
-      <div role="group" aria-label="Kind" className="grid grid-cols-3 rounded-full border border-line bg-card p-1">
-        {SEGMENTS.map(({ id, name: label }) => (
-          <button key={id} type="button" aria-pressed={segment === id} onClick={() => change(id)} className={cn("h-11 rounded-full transition-colors", segment === id ? "bg-moss font-medium text-paper" : "text-slate")}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <Segments label="Kind" options={SEGMENTS} value={segment} onChange={change} />
 
       <div className="my-10 text-center">
         <label className="inline-flex max-w-full items-baseline justify-center font-display text-6xl">

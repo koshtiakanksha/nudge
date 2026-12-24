@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { newInvestments } from "@/lib/nudge/entry";
-import { monthName, monthOf, monthsToAdd, monthSpending, savePastMonth } from "@/lib/nudge/history";
+import { deletePastMonth, monthName, monthOf, monthSpending, pastMonths, savePastMonth } from "@/lib/nudge/history";
 import { OTHER, type Category, type NudgeState } from "@/lib/nudge/state";
 import { parseMoney } from "@/lib/student-plan";
 import type { ListProps } from "./repeats";
@@ -15,14 +15,23 @@ function known(state: NudgeState, month: string): Record<string, string> {
   return Object.fromEntries([...texts("in", byIncome), ...texts("out", byCategory)]);
 }
 
+interface Props extends ListProps {
+  month: string;
+  setMonth: (month: string) => void;
+  /** Whether something was typed and not saved yet. */
+  onDirty: (dirty: boolean) => void;
+}
+
 /** A whole past month, as one total for each category. Starts from what's already known about it. */
-export function TypedMonthForm({ state, today, update, say, first, onClose }: ListProps & { first: string; onClose: (saved: string | null) => void }) {
-  const editing = state.history.some((past) => past.month === first);
-  const [month, setMonth] = useState(first);
-  /** Only what was typed here, so picking another month keeps it. */
+export function TypedMonthForm({ state, today, update, say, month, setMonth, onDirty }: Props) {
+  const editing = state.history.some((past) => past.month === month);
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [tried, setTried] = useState(false);
   const [investments] = useState<Category>(newInvestments);
+  const change = (next: Record<string, string>) => {
+    setTyped(next);
+    onDirty(Object.keys(next).length > 0);
+  };
 
   const start = monthSpending(state, month);
   const text = { ...known(state, month), ...typed };
@@ -32,14 +41,25 @@ export function TypedMonthForm({ state, today, update, say, first, onClose }: Li
   const categories = own.some((c) => c.type === "investing") ? own : [...own, investments];
   const keys = [...incomes.map((i) => `in:${i.id}`), ...categories.map((c) => `out:${c.id}`)];
   const empty = keys.every((key) => amount(key) === 0);
-  const months = monthsToAdd(state, today);
+  const months = pastMonths(today);
   const logged = !editing && state.log.some((l) => monthOf(l.date) === month);
   /** What was typed. A known amount that was cleared is saved as 0. */
   const totals = (kind: string, ids: { id: string }[], before: Record<string, number>) =>
     Object.fromEntries(ids.map(({ id }) => [id, amount(`${kind}:${id}`) ?? 0] as const).filter(([id, value]) => value || before[id]));
 
+  const done = (message: string) => {
+    say(message, true);
+    change({});
+    setTried(false);
+  };
+  const remove = () => {
+    update((s) => deletePastMonth(s, month));
+    done(`Deleted the totals for ${monthName(month)}.`);
+  };
+
   const save = (event: React.FormEvent) => {
     event.preventDefault();
+    if (empty && editing) return remove(); // everything was cleared
     if (empty || keys.some((key) => amount(key) === null)) return setTried(true);
     const income = totals("in", incomes, start.byIncome);
     const out = totals("out", categories, start.byCategory);
@@ -47,23 +67,19 @@ export function TypedMonthForm({ state, today, update, say, first, onClose }: Li
       const ready = out[investments.id] ? { ...s, categories: [investments, ...s.categories] } : s;
       return savePastMonth(ready, month, out, Object.keys(income).length > 0 ? income : undefined);
     });
-    say(`Saved ${monthName(month)}.`, true);
-    onClose(month);
+    done(`Saved ${monthName(month)}.`);
   };
   const field = (key: string, label: string) => (
-    <TextField key={key} label={label} inputMode="decimal" maxLength={14} placeholder="0" value={text[key] ?? ""} error={tried && amount(key) === null ? AMOUNT_ERROR : null} onChange={(value) => setTyped({ ...typed, [key]: value })} />
+    <TextField key={key} label={label} inputMode="decimal" maxLength={14} placeholder="0" value={text[key] ?? ""} error={tried && amount(key) === null ? AMOUNT_ERROR : null} onChange={(value) => change({ ...typed, [key]: value })} />
   );
 
   return (
     <form onSubmit={save} noValidate aria-label={editing ? "Edit a past month" : "Add a past month"}>
-      <h1 className="mt-4 font-display text-2xl">{editing ? `${monthName(month)} totals` : "Add a past month"}</h1>
-      <p className="mt-2 text-sm text-slate">One total for each. Leave out what you don&apos;t know. Your balance stays the same.</p>
-      {!editing && (
-        <div className="mt-6">
-          <SelectField label="Month" value={month} options={Object.fromEntries((months.includes(first) ? months : [...months, first]).map((m) => [m, monthName(m)]))} onChange={setMonth} />
-          {logged && <p className="mt-2 text-sm text-slate">This month already has entries, so it starts from them. The totals you save count instead.</p>}
-        </div>
-      )}
+      <SelectField label="Month" value={month} options={Object.fromEntries((months.includes(month) ? months : [...months, month]).map((m) => [m, monthName(m)]))} onChange={setMonth} />
+      <p className="mt-3 text-sm text-slate">
+        {logged ? "This starts from the entries you have. The totals you save count instead of them. " : "One total for each. Leave out what you don't know. "}
+        Your balance stays the same.
+      </p>
       <Heading>In</Heading>
       <div className="grid grid-cols-2 gap-3">{incomes.map(({ id, name }) => field(`in:${id}`, name))}</div>
       {TYPES.map(({ type, title }) => {
@@ -86,7 +102,11 @@ export function TypedMonthForm({ state, today, update, say, first, onClose }: Li
         <Button primary type="submit">
           Save
         </Button>
-        <Button onClick={() => onClose(null)}>Cancel</Button>
+        {editing && (
+          <Button className="ml-auto !border-clay/50 !text-clay" onClick={remove}>
+            Delete totals
+          </Button>
+        )}
       </div>
     </form>
   );

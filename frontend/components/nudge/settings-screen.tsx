@@ -17,7 +17,6 @@ import { Goals } from "./goals";
 import { HomeScreenGuide } from "./home-screen-guide";
 import { Repeats, type ListProps } from "./repeats";
 import { Button, Card, SavedAmount, SelectField, TextButton, TextField } from "./ui";
-import { TypedMonthForm } from "./typed-month";
 import type { Update } from "./use-nudge";
 
 const MAX_DAYS = 731;
@@ -25,7 +24,7 @@ const MAX_DAYS = 731;
 interface Props extends ListProps {
   canSave: boolean;
   replace: (state: NudgeState) => void;
-  /** Opens a month that was just typed in. */
+  /** Opens a month's totals. */
   onMonth: (month: string) => void;
 }
 
@@ -82,13 +81,6 @@ export function SettingsScreen({ state, today, canSave, update, replace, say, on
   const repeats = activeIncomes(state).length + activeCategories(state).filter(isAutomatic).length;
   const names = Object.keys(state.learned).length;
   const [next] = monthsToAdd(state, today);
-  /** The past month being typed in, or null. */
-  const [typing, setTyping] = useState<string | null>(null);
-  const type = (month: string) => {
-    setTyping(month);
-    window.scrollTo(0, 0);
-  };
-  if (typing) return <TypedMonthForm {...lists} first={typing} onClose={(saved) => (saved ? onMonth(saved) : setTyping(null))} />;
   return (
     <>
       <h1 className="mb-6 mt-4 font-display text-3xl">Settings</h1>
@@ -156,13 +148,13 @@ export function SettingsScreen({ state, today, canSave, update, replace, say, on
           <ul className="my-2 divide-y divide-line">
             {[...state.history].reverse().map(({ month }) => (
               <li key={month}>
-                <button type="button" onClick={() => type(month)} className="flex min-h-11 w-full items-center justify-between gap-4 py-2 text-left">
+                <button type="button" onClick={() => onMonth(month)} className="flex min-h-11 w-full items-center justify-between gap-4 py-2 text-left">
                   {monthName(month)} <span className="text-sm text-slate">Edit</span>
                 </button>
               </li>
             ))}
           </ul>
-          {next && <Button onClick={() => type(next)}>Add a whole month</Button>}
+          {next && <Button onClick={() => onMonth(next)}>Add a whole month</Button>}
         </Section>
         {names > 0 && (
           <Section title="Remembered stores" value={String(names)}>
