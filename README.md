@@ -28,7 +28,8 @@ no bank login, no uploads.
   money lasts. Nothing else to set up.
 
 You can add it to your Home Screen, where it opens full screen and works
-with no signal. Settings has the steps for iPhone.
+with no signal. Settings has the steps for iPhone and Android,
+and an Install button in Chrome on Android.
 
 Your numbers stay in your browser (localStorage) and are never sent to a
 server. That also means they don't sync between devices and a browser can
