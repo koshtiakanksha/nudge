@@ -27,12 +27,12 @@ export const TYPES: { type: Category["type"]; title: string }[] = [
 
 export const PER_TEXT: Record<Per, string> = { week: "week", biweekly: "2 weeks", month: "month", once: "one time" };
 
-/** Thin bar for how much of a goal or budget is used. Orange when it's over a limit. */
-export function Meter({ used, of, over = false }: { used: number; of: number; over?: boolean }) {
+/** Thin bar for how much of a goal or budget is used. Amber when it's over a limit, gray for a bill that's paid. */
+export function Meter({ used, of, over = false, gray = false }: { used: number; of: number; over?: boolean; gray?: boolean }) {
   const share = over ? 1 : of > 0 ? Math.min(1, Math.max(0, used / of)) : 0;
   return (
     <div aria-hidden className="mt-2 h-1 overflow-hidden rounded-full bg-line">
-      <div className={cn("grow-across h-full rounded-full", over ? "bg-clay" : "bg-moss")} style={{ width: `${share * 100}%` }} />
+      <div className={cn("grow-across h-full rounded-full", over ? "bg-amber" : gray ? "bg-slate/50" : "bg-moss")} style={{ width: `${share * 100}%` }} />
     </div>
   );
 }
@@ -135,24 +135,25 @@ export function SelectField<T extends string>({
   value,
   options,
   onChange,
+  hideLabel,
 }: {
   label: string;
   value: T;
   options: Record<T, string>;
   onChange: (value: T) => void;
+  hideLabel?: boolean;
 }) {
   const id = useId();
-  return (
-    <Labelled id={id} label={label}>
-      <select id={id} className={CONTROL} value={value} onChange={(e) => onChange(e.target.value as T)}>
+  const select = (
+      <select id={id} aria-label={hideLabel ? label : undefined} className={CONTROL} value={value} onChange={(e) => onChange(e.target.value as T)}>
         {(Object.keys(options) as T[]).map((key) => (
           <option key={key} value={key}>
             {options[key]}
           </option>
         ))}
       </select>
-    </Labelled>
   );
+  return hideLabel ? select : <Labelled id={id} label={label}>{select}</Labelled>;
 }
 
 const plain = (amount: number | null) => (amount === null ? "" : String(amount));
@@ -165,6 +166,8 @@ export function SavedAmount({
   allowNegative,
   onSave,
   onClear,
+  placeholder = "0",
+  zeroClears = false,
 }: {
   label: string;
   hideLabel?: boolean;
@@ -173,6 +176,9 @@ export function SavedAmount({
   onSave: (amount: number) => void;
   /** For optional amounts: called when the field is emptied. */
   onClear?: () => void;
+  placeholder?: string;
+  /** For limits, where 0 is the same as none. */
+  zeroClears?: boolean;
 }) {
   const id = useId();
   const [text, setText] = useState(plain(value));
@@ -184,8 +190,9 @@ export function SavedAmount({
 
   const save = (typed: string) => {
     const amount = parseMoney(typed, allowNegative);
-    if (onClear && typed.trim() === "") {
+    if (onClear && (typed.trim() === "" || (zeroClears && amount === 0))) {
       setError(false);
+      setText("");
       if (value !== null) onClear();
       return;
     }
@@ -205,7 +212,7 @@ export function SavedAmount({
       inputMode="decimal"
       autoComplete="off"
       maxLength={14}
-      placeholder="0"
+      placeholder={placeholder}
       aria-invalid={error}
       aria-describedby={error && !hideLabel ? `${id}-error` : undefined}
       className={cn(CONTROL, error && "border-clay")}

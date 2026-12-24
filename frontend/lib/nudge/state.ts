@@ -70,7 +70,7 @@ export type Per = "week" | "biweekly" | "month" | "once";
 export interface Category {
   id: string;
   name: string;
-  /** What to expect. For a bill that varies, an estimate. */
+  /** For a payment, what to expect. For everyday spending, the limit, or 0 for none. For saving, what to set aside. */
   amount: number;
   per: Per;
   /** Saving and investing are put aside, so they never count as spent. */
@@ -140,7 +140,7 @@ export interface NudgeState {
   lastMatch: string | null;
   lastBackup: string | null;
   history: PastMonth[];
-  /** The most to spend in a month, or null for none. Missing until older data is upgraded, when each category has its own. */
+  /** One total to spend in a month, or null for none. Only used while no category has a limit. Missing until older data is upgraded. */
   budget?: number | null;
   /** Oldest first. Missing until older data is upgraded, when each category has its own. */
   investGoals?: InvestGoal[];

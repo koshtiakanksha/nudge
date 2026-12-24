@@ -10,7 +10,7 @@ import { AMOUNT_ERROR, Button, PER_TEXT, SelectField, TextButton, TextField, TYP
 
 const NEW = "new";
 
-/** Names only. Savings can also have an amount to set aside. */
+/** Names only. Limits are under Budgets, and savings can have an amount to set aside. */
 export function Categories({ state, update, say }: Omit<ListProps, "today">) {
   const [open, setOpen] = useState<string | null>(null);
   const items = state.categories.filter((c) => !c.removed && !c.next);
@@ -52,7 +52,7 @@ export function CategoryForm({ category, update, say, close }: Pick<ListProps, "
   const [type, setType] = useState<Category["type"]>(category?.type ?? "spending");
   const [aside, setAside] = useState(category?.type === "saving" && category.amount > 0 ? String(category.amount) : "");
   const [tried, setTried] = useState(false);
-  const amount = type !== "saving" ? category?.amount ?? 0 : aside.trim() ? parseMoney(aside) : 0;
+  const amount = type !== "saving" ? (category?.type === type ? category.amount : 0) : aside.trim() ? parseMoney(aside) : 0;
   const isOther = category?.id === OTHER;
 
   const save = (event: React.FormEvent) => {

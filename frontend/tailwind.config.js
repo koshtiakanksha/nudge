@@ -11,6 +11,7 @@ module.exports = {
         moss: "rgb(var(--moss) / <alpha-value>)",       // deep moss green, primary
         moss2: "rgb(var(--moss2) / <alpha-value>)",      // lighter moss for hover
         clay: "rgb(var(--clay) / <alpha-value>)",       // burnt clay/terracotta accent (alerts, CTAs)
+        amber: "rgb(var(--amber) / <alpha-value>)", // over a budget
         gold: "rgb(var(--gold) / <alpha-value>)",       // muted gold, used sparingly for highlights
         line: "rgb(var(--line) / <alpha-value>)",       // hairline border on paper
         slate: "rgb(var(--slate) / <alpha-value>)",      // secondary text

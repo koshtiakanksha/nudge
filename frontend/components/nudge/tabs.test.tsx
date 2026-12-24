@@ -25,8 +25,10 @@ const INVEST = { id: "inv", name: "Index fund", amount: 0, per: "month" as const
 const RENT = { ...makeBill("r", "Rent", 500, "month", "2027-02-01"), into: "home" };
 const now = (changes: Parameters<typeof stateWith>[0] = {}) => {
   const state = stateWith({ bills: [RENT, { ...INVEST }, { ...INVEST, id: "home", name: "Housing", type: "spending" }], budget: null, investGoals: [], lastBackup: "2027-01-05", ...changes });
-  return state;
+  // Nobody has limits unless a test gives them some.
+  return changes.categories ? state : { ...state, categories: state.categories.map((c) => (c.type === "spending" && !c.next ? { ...c, amount: 0 } : c)) };
 };
+const limits = () => stateWith({ bills: [RENT, { ...INVEST, id: "home", name: "Housing", type: "spending" }] }).categories;
 const pay = (amount: number, date = WED) => ({ ...bought(date, "Pay", -amount, "other", "income"), source: "pay" });
 const monthHtml = (changes: Partial<NudgeState> = {}, month = "2027-01") => renderToStaticMarkup(<MonthScreen {...props} state={now(changes)} month={month} setMonth={nothing} onAdd={nothing} tab="entries" setTab={nothing} />);
 const month = (changes: Partial<NudgeState> = {}, name?: string) => textOf(monthHtml(changes, name));
@@ -154,6 +156,33 @@ describe("Insights", () => {
     expect(html.match(/aria-label="\w+ 2027, /g)).toHaveLength(12);
     expect(html).toContain('aria-label="January 2027, $1,000 in, $80 spent"');
     expect(textOf(html)).toMatch(/Where it went in January Groceries 75% \$60 Eating out 25% \$20 .*Worth knowing .* At this pace: \$[\d,]+ by May 15/);
+  });
+});
+
+describe("Budgets", () => {
+  it("have a bar each, bills after them, and the month's total", () => {
+    const log = [bought(WED, "walmart", 42, "groc"), bought(WED, "tacos", 41), bought("2027-01-01", "Rent", 500, "home", "bill")];
+    const text = month({ categories: limits(), budget: 900, log });
+    expect(text).toContain("Budgets Groceries $42 of $60 / week $18 left · resets Monday Eating out $41 of $35 / week $6 over this week");
+    expect(text).toContain("Shopping $0 of $60 / month $60 left · resets Feb 1");
+    expect(text).toContain("Rent $500 / month Paid Jan 1 All budgets this month: $583 of $1,166.67");
+    expect(text).not.toContain("of $900");
+  });
+  it("are green under, amber over and gray once paid", () => {
+    const html = monthHtml({ categories: limits(), log: [bought(WED, "tacos", 41), bought("2027-01-01", "Rent", 500, "home", "bill")] });
+    const bars = html.slice(html.indexOf('aria-label="Budgets"')).match(/bg-(moss|amber|slate\/50)(?=")/g);
+    expect(bars).toEqual(["bg-moss", "bg-amber", "bg-moss", "bg-moss", "bg-moss", "bg-slate/50"]);
+  });
+  it("are only on this month, and only with a limit", () => {
+    expect(month()).not.toContain("Budgets");
+    expect(month({ categories: limits() }, "2026-12")).not.toContain("Budgets");
+  });
+  it("are set in Settings, with the monthly total at the bottom", () => {
+    const html = settings({ categories: limits() });
+    for (const words of ['value="60"', 'value="35"', 'placeholder="No limit"', 'aria-label="Groceries limit is for"']) expect(html).toContain(words);
+    expect(textOf(html)).toContain("Doesn't include Rent, $500 a month. That has its own bar.");
+    expect(textOf(html)).toContain("Monthly total $1,166.67");
+    expect(textOf(html)).not.toContain("Or one total");
   });
 });
 

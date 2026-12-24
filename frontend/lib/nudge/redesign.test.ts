@@ -192,7 +192,7 @@ describe("pace", () => {
   });
   it("waits for two weeks of entries without a budget", () => {
     expect(paceKnown(state(), WED)).toBe(false);
-    expect(forecastLine(state(), WED)).toMatch(/^Set a monthly budget/);
+    expect(forecastLine(state(), WED)).toMatch(/^Set a budget/);
     const log = [bought("2026-12-24", "shoes", 100), bought(WED, "food", 100)];
     expect(usualPerWeek(state({ log }), WED)).toBe(100);
     expect(forecastLine(state({ log }), WED)).toMatch(/^At this pace: \$[\d,]+ by May 15$/);

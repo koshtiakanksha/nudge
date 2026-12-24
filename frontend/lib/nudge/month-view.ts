@@ -132,7 +132,7 @@ export function notes(state: NudgeState, month: string, today: string): Note[] {
 
 export function forecastLine(state: NudgeState, today: string): string {
   if (state.end < today) return `Your plan ended on ${shortDay(state.end)}. Pick a new date in Settings.`;
-  if (!paceKnown(state, today)) return "Set a monthly budget, or log for two weeks, to see where this is heading.";
+  if (!paceKnown(state, today)) return "Set a budget in Settings, or log for two weeks, to see where this is heading.";
   const { runway } = forecast(state, today)!;
   return runway.runOutDate ? `At this pace: money runs out around ${shortDay(runway.runOutDate)}` : `At this pace: ${money(Math.floor(runway.endingBalance))} by ${shortDay(state.end)}`;
 }
